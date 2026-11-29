@@ -26,6 +26,8 @@
 - Modrinth の .pw.toml メタデータ追加、登録済み Mod の更新確認・更新候補作成
 - `pack.toml` の `[versions]` から Minecraft / Mod Loader を読み取り、Modrinth の候補バージョンを API 結果と照合して互換性を二重確認（判定不能・非対応は追加拒否）
 - `index.toml` に登録された任意ファイルの一覧表示、テキスト/TOML/JSON編集、選択削除
+- Packwiz データ整合性検証: pack.toml / index.toml / .pw.toml の構文・必須項目・参照パス・重複・インデックスハッシュ・メタデータハッシュを確認。Modrinth の固定バージョンについて Minecraft / Mod Loader / 導入サイドの対応を照合
+- Packwiz 未初期化の GitHub リポジトリに対し、パック名・作成者・Minecraft / Mod Loader バージョンを指定して pack.toml / index.toml を作成（既存 index.toml があれば登録済みファイルを保持）
 - ローカルの JAR / 任意ファイルを直接アップロード予定に追加し、SHA-256 と `index.toml` エントリーを生成（最大25 MiB/ファイル。JAR は互換性を手動確認するチェックが必須）
 - Mod メタデータの index.toml 登録、pack.toml の index ハッシュ更新
 - pack.toml / index.toml / .pw.toml の TOML 編集と構文検証
@@ -35,9 +37,9 @@
 ## 注意 / 制限
 
 - Packwiz CLI 自体はブラウザーでは実行しません。`packwiz refresh`, `packwiz update`, エクスポート等の CLI と完全に同等ではありません。
-- Modrinth 対応のメタデータを生成します。CurseForge は API キーや配布条件などの事情があるため、このプロトタイプの対象外です。
+- Modrinth の検索・更新には Modrinth API を使用します。CurseForge の手動 ID 登録は API を使用せず、互換性検証も自動では行いません。
 - 一覧は `index.toml` に登録された配布対象ファイルです。リポジトリ内の README や `.github` など、index に登録されていない開発用ファイルは配布対象一覧には表示しません。
-- TOML 編集は変更対象の TOML 構文を検証しますが、Packwiz 仕様全体のスキーマ検証はしません。実際に配布する前にローカルの Packwiz CLI で `packwiz refresh` / `packwiz validate` 等、利用バージョンで提供される検証コマンドを実行してください。
+- ブラウザー内の整合性検証は Packwiz CLI の完全な代替ではありません。バイナリファイル本体のハッシュ、外部配布 URL の実ファイル、CurseForge の互換性は取得・照合せず「判定不能」とします。Modrinth のサイド情報が不明な場合も断定しません。実際に配布する前にローカルの Packwiz CLI で `packwiz refresh` / `packwiz validate` 等、利用バージョンで提供される検証コマンドを実行してください。
 - Modrinth 更新では `pack.toml` の `[versions].minecraft` と loader キーを基準に、候補の `game_versions` と `loaders` を厳密照合します。両方を確認できない場合は追加・更新を拒否します。Quilt は Fabric、NeoForge は Forge の候補も Packwiz の互換性ルールに沿って許容します。
 
 ## Sinytra Connector と Forge 環境での Fabric Mod
