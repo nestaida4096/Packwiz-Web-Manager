@@ -211,9 +211,11 @@ async function refreshInitializationVersions(){
  const mc=await loadGameVersions();$('initMcVersion').replaceChildren(...mc.map(v=>new Option(v,v)));const selected=$('initMcVersion').value||mc[0]||'';$('initMcVersion').value=selected;await refreshInitializationLoaderVersions();
 }
 async function refreshInitializationLoaderVersions(){
- const loader=$('initLoader').value,minecraft=$('initMcVersion').value,select=$('initLoaderVersion');
- if(loader==='forge'){select.replaceChildren();select.disabled=false;select.placeholder='Forge version (例: 47.4.0)';select.value='';return;}
- const versions=await loadLoaderVersions(loader,minecraft);select.replaceChildren(...versions.map(v=>new Option(v,v)));if(!versions.length)select.add(new Option('候補なし（手動入力）',''));
+ const loader=$('initLoader').value,minecraft=$('initMcVersion').value,list=$('initLoaderVersions'),input=$('initLoaderVersion');
+ list.replaceChildren();input.value='';
+ if(loader==='forge'){input.placeholder='Forge version (例: 47.4.0) を入力';return;}
+ const versions=await loadLoaderVersions(loader,minecraft);list.replaceChildren(...versions.map(v=>{const o=document.createElement('option');o.value=v;return o;}));
+ input.placeholder=versions.length?'一覧から選択または手動入力':'候補なし（手動入力）';
 }
 \nasync function loadTomlFile(path){async function loadTomlFile(path){
  if(!state.files.has(path)||typeof state.files.get(path)?.text!=='string'){
