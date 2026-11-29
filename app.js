@@ -140,7 +140,7 @@ async function loadRepo(){
  else status('repoStatus','GitHub 接続成功: '+$('owner').value+'/'+$('repo').value+' @ '+$('branch').value+'\nPackwiz の pack.toml が見つかりません。初期化フォームから mod パックとして登録できます。','ok');
  updateBusy(100,'リポジトリの読み込みが完了しました。','完了');
 }
-\nasync function digestHex(text,format){
+async function digestHex(text,format){
  const algorithms={sha1:'SHA-1',sha256:'SHA-256',sha384:'SHA-384',sha512:'SHA-512'};
  const algorithm=algorithms[String(format||'').toLowerCase()];if(!algorithm)throw Error('未対応ハッシュ形式: '+format);
  const digest=await crypto.subtle.digest(algorithm,new TextEncoder().encode(text));
@@ -200,9 +200,9 @@ async function initializePackwiz(){
  try{
   const name=$('initPackName').value.trim(),author=$('initPackAuthor').value.trim(),version=$('initPackVersion').value.trim(),minecraft=$('initMcVersion').value,loader=$('initLoader').value,loaderVersion=$('initLoaderVersion').value.trim();
   if(!name||!author||!version||!minecraft||!loader||!loaderVersion)throw Error('すべての初期設定項目を入力してください。');
-  const indexText='hash-format = "sha256"\\nfiles = []\\n',indexHash=await digestHex(indexText,'sha256');
+  const indexText='hash-format = "sha256"\nfiles = []\n',indexHash=await digestHex(indexText,'sha256');
   const pack={name,author,version,'pack-format':'packwiz:1.1.0',index:{file:'index.toml','hash-format':'sha256',hash:indexHash},versions:{minecraft,[loader]:loaderVersion}};
-  const packText=TOML.stringify(pack).trimEnd()+'\\n';
+  const packText=TOML.stringify(pack).trimEnd()+'\n';
   setChange('index.toml',indexText,{indexable:false});setChange('pack.toml',packText,{indexable:false});state.constraints=getPackConstraints();state.packwizInitialized=true;$('initializePackPanel').hidden=true;$('integrityPanel').hidden=false;
   status('initializeStatus','Packwiz 初期化ファイルを変更予定に追加しました。差分を確認してコミットしてください。','ok');status('repoStatus','Packwiz 初期化を変更予定に追加しました。まだ GitHub には書き込まれていません。','ok');
  }catch(e){status('initializeStatus',e.message,'error');}
@@ -217,7 +217,8 @@ async function refreshInitializationLoaderVersions(){
  const versions=await loadLoaderVersions(loader,minecraft);list.replaceChildren(...versions.map(v=>{const o=document.createElement('option');o.value=v;return o;}));
  input.placeholder=versions.length?'一覧から選択または手動入力':'候補なし（手動入力）';
 }
-\nasync function loadTomlFile(path){async function loadTomlFile(path){
+
+async function loadTomlFile(path){
  if(!state.files.has(path)||typeof state.files.get(path)?.text!=='string'){
   const c=await getContent(path);state.files.set(path,c);state.original.set(path,c.text);
  }
