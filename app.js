@@ -203,7 +203,7 @@ async function initializePackwiz(){
   const name=$('initPackName').value.trim(),author=$('initPackAuthor').value.trim(),version=$('initPackVersion').value.trim(),minecraft=$('initMcVersion').value,loader=$('initLoader').value,loaderVersion=$('initLoaderVersion').value.trim();
   if(!name||!author||!version||!minecraft||!loader||!loaderVersion)throw Error('すべての初期設定項目を入力してください。');
   let indexText="hash-format = \"sha256\"\nfiles = []\n";
-  if(state.files.has('index.toml')){const existing=parseToml(state.files.get('index.toml').text,'index.toml');if(existing.files===undefined)existing.files=[];if(!Array.isArray(existing.files))throw Error('既存の index.toml の files が配列ではありません。上書きを防ぐため初期化を中止しました。');existing['hash-format']=existing['hash-format']||'sha256';indexText=TOML.stringify(existing).trimEnd()+'\\n';}
+  if(state.files.has('index.toml')){const existing=parseToml(state.files.get('index.toml').text,'index.toml');if(existing.files===undefined)existing.files=[];if(!Array.isArray(existing.files))throw Error('既存の index.toml の files が配列ではありません。上書きを防ぐため初期化を中止しました。');existing['hash-format']=existing['hash-format']||'sha256';indexText=TOML.stringify(existing).trimEnd()+'\n';}
   const indexHash=await digestHex(indexText,'sha256');
   const pack={name,author,version,'pack-format':'packwiz:1.1.0',index:{file:'index.toml','hash-format':'sha256',hash:indexHash},versions:{minecraft,[loader]:loaderVersion}};
   const packText=TOML.stringify(pack).trimEnd()+'\n';
