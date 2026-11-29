@@ -146,7 +146,8 @@ async function digestHex(text,format){
  const digest=await crypto.subtle.digest(algorithm,new TextEncoder().encode(text));
  return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
-function sideIncludes(side,kind){const s=String(side||'').toLowerCase();return s==='both'||s===kind;}
+function sideIncludes(side,kind){const s=String(side||'both').toLowerCase();return s==='both'||s===kind;}
+async function remoteFileExists(path){const owner=encodeURIComponent($('owner').value.trim()),repo=encodeURIComponent($('repo').value.trim()),branch=encodeURIComponent($('branch').value.trim()||'main');const data=await gh(`/repos/${owner}/${repo}/contents/${encPath(path)}?ref=${branch}`);return !Array.isArray(data);}
 async function validatePackIntegrity(){
  assertConnected();const out=$('integrityResults');out.innerHTML='';status('integrityStatus','整合性を検証しています…');
  const findings=[];const add=(level,title,detail)=>findings.push({level,title,detail});
@@ -171,25 +172,25 @@ async function validatePackIntegrity(){
     try{
      const obj=parseToml(content,path);
      if(!entry.metafile)add('warning','metafile フラグ',path+' に metafile = true がありません。');
-     const side=String(obj.side||'').toLowerCase();
+     const side=String(obj.side||'both').toLowerCase();
      if(!['client','server','both'].includes(side))add('error','導入サイド',path+' の side が client/server/both のいずれでもありません。');
      if(!obj.download?.url||!obj.download?.hash||!obj.download?.['hash-format'])add('error','ダウンロード情報',path+' に URL / hash-format / hash のいずれかがありません。');
-     if(entry.hash&&entry['hash-format']){try{const actual=await digestHex(content,entry['hash-format']);if(actual!==String(entry.hash).toLowerCase())add('error','メタデータハッシュ',path+' の index.toml ハッシュが一致しません。');}catch(e){add('warning','メタデータハッシュ',path+': '+e.message);}}else add('warning','メタデータハッシュ',path+' に index ハッシュ情報がありません。');
+     const entryFormat=entry['hash-format']||idx['hash-format'];if(entry.hash&&entryFormat){try{const actual=await digestHex(content,entryFormat);if(actual!==String(entry.hash).toLowerCase())add('error','メタデータハッシュ',path+' の index.toml ハッシュが一致しません。');else add('ok','メタデータハッシュ',path+' のハッシュが一致しています。');}catch(e){add('warning','メタデータハッシュ',path+': '+e.message);}}else add('warning','メタデータハッシュ',path+' に index ハッシュ情報がありません。');
      const projectId=obj.update?.modrinth?.['mod-id'],versionId=obj.update?.modrinth?.version;
      if(projectId&&versionId){
       try{
        const [vr,pr]=await Promise.all([fetch('https://api.modrinth.com/v2/version/'+encodeURIComponent(versionId)),fetch('https://api.modrinth.com/v2/project/'+encodeURIComponent(projectId))]);
        if(!vr.ok||!pr.ok)throw Error('Modrinth API からバージョン / プロジェクト情報を取得できません (HTTP '+(!vr.ok?vr.status:pr.status)+')');
        const [v,p]=await Promise.all([vr.json(),pr.json()]);
-       const gameOk=Array.isArray(v.game_versions)&&v.game_versions.includes(constraints?.minecraft),accepted=constraints?.acceptedLoaders||[constraints?.loader],loaderOk=Array.isArray(v.loaders)&&v.loaders.some(x=>accepted.includes(String(x).toLowerCase()));
-       add(gameOk?'ok':'error','Minecraft バージョン',path+': '+(gameOk?'対応 '+constraints.minecraft:'現在の '+(constraints?.minecraft||'不明')+' に非対応 / 情報なし'));
-       add(loaderOk?'ok':'error','Mod Loader',path+': '+(loaderOk?'対応 '+accepted.join(', '):'現在の '+accepted.join(', ')+' に非対応 / 情報なし'));
-       const clientUnsupported=String(p.client_side||'unknown').toLowerCase()==='unsupported',serverUnsupported=String(p.server_side||'unknown').toLowerCase()==='unsupported',sideOk=!(clientUnsupported&&sideIncludes(side,'client'))&&!(serverUnsupported&&sideIncludes(side,'server'));
-       add(sideOk?'ok':'error','導入サイド',path+': '+(sideOk?'side='+side+' はプロジェクトの対応範囲内':'side='+side+' ですがプロジェクト側が該当環境を unsupported としています。'));
+       const gameKnown=Array.isArray(v.game_versions),loaderKnown=Array.isArray(v.loaders),gameOk=gameKnown&&!!constraints&&v.game_versions.includes(constraints.minecraft),accepted=constraints?.acceptedLoaders||[],loaderOk=loaderKnown&&!!constraints&&v.loaders.some(x=>accepted.includes(String(x).toLowerCase()));
+       add(!gameKnown||!constraints?'unknown':gameOk?'ok':'error','Minecraft バージョン',path+': '+(!gameKnown||!constraints?'必要なバージョン情報を確認できません。':gameOk?'対応 '+constraints.minecraft:'現在の '+constraints.minecraft+' に非対応'));
+       add(!loaderKnown||!constraints?'unknown':loaderOk?'ok':'error','Mod Loader',path+': '+(!loaderKnown||!constraints?'必要なローダー情報を確認できません。':loaderOk?'対応 '+accepted.join(', '):'現在の '+accepted.join(', ')+' に非対応'));
+       const clientSide=String(p.client_side||'unknown').toLowerCase(),serverSide=String(p.server_side||'unknown').toLowerCase(),clientKnown=['required','optional','unsupported'].includes(clientSide),serverKnown=['required','optional','unsupported'].includes(serverSide),sideOk=!(clientSide==='unsupported'&&sideIncludes(side,'client'))&&!(serverSide==='unsupported'&&sideIncludes(side,'server'));
+       add(!clientKnown||!serverKnown?'unknown':sideOk?'ok':'error','導入サイド',path+': '+(!clientKnown||!serverKnown?'Modrinth のサイド情報が不足しています。':sideOk?'side='+side+' はプロジェクトの対応範囲内':'side='+side+' ですがプロジェクト側が該当環境を unsupported としています。'));
       }catch(e){add('unknown','Modrinth 互換性',path+': '+e.message);}
      }else add('unknown','Minecraft / Loader 互換性',path+': Modrinth の project/version ID がないため自動判定できません。');
     }catch(e){add('error','メタデータ TOML',path+': '+e.message);}
-   }else if(/\.jar$/i.test(path))add('unknown','JAR 互換性',path+': 配布元の互換性メタデータがないため自動判定できません。');
+   }else{try{await remoteFileExists(path);add('ok','ファイル参照',path+' は GitHub リポジトリに存在します。');}catch(e){add('error','ファイル参照',path+' を取得できません: '+e.message);}if(/\.jar$/i.test(path))add('unknown','JAR 互換性',path+': 配布元の互換性メタデータがないため自動判定できません。');else add('unknown','ファイルハッシュ',path+': バイナリ / 通常ファイルの内容ハッシュは現在の検証対象外です。');}
   }
  }
  for(const f of findings){const row=document.createElement('div');row.className='integrity-row '+f.level;const b=document.createElement('strong');b.textContent=({ok:'正常',warning:'警告',error:'不整合',unknown:'判定不能'})[f.level]+' · '+f.title;const p=document.createElement('p');p.textContent=f.detail;row.append(b,p);out.append(row);}
@@ -200,7 +201,9 @@ async function initializePackwiz(){
  try{
   const name=$('initPackName').value.trim(),author=$('initPackAuthor').value.trim(),version=$('initPackVersion').value.trim(),minecraft=$('initMcVersion').value,loader=$('initLoader').value,loaderVersion=$('initLoaderVersion').value.trim();
   if(!name||!author||!version||!minecraft||!loader||!loaderVersion)throw Error('すべての初期設定項目を入力してください。');
-  const indexText='hash-format = "sha256"\nfiles = []\n',indexHash=await digestHex(indexText,'sha256');
+  let indexText="hash-format = \"sha256\"\nfiles = []\n";
+  if(state.files.has('index.toml')){const existing=parseToml(state.files.get('index.toml').text,'index.toml');if(!Array.isArray(existing.files))throw Error('既存の index.toml に files 配列がありません。上書きを防ぐため初期化を中止しました。');existing['hash-format']=existing['hash-format']||'sha256';indexText=TOML.stringify(existing).trimEnd()+'\\n';}
+  const indexHash=await digestHex(indexText,'sha256');
   const pack={name,author,version,'pack-format':'packwiz:1.1.0',index:{file:'index.toml','hash-format':'sha256',hash:indexHash},versions:{minecraft,[loader]:loaderVersion}};
   const packText=TOML.stringify(pack).trimEnd()+'\n';
   setChange('index.toml',indexText,{indexable:false});setChange('pack.toml',packText,{indexable:false});state.constraints=getPackConstraints();state.packwizInitialized=true;$('initializePackPanel').hidden=true;$('integrityPanel').hidden=false;
