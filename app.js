@@ -150,7 +150,7 @@ function sideIncludes(side,kind){const s=String(side||'both').toLowerCase();retu
 async function remoteFileExists(path){const owner=encodeURIComponent($('owner').value.trim()),repo=encodeURIComponent($('repo').value.trim()),branch=encodeURIComponent($('branch').value.trim()||'main');const data=await gh(`/repos/${owner}/${repo}/contents/${encPath(path)}?ref=${branch}`);return !Array.isArray(data);}
 async function validatePackIntegrity(){
  assertConnected();const out=$('integrityResults');out.innerHTML='';status('integrityStatus','整合性を検証しています…');
- const findings=[];const add=(level,title,detail)=>findings.push({level,title,detail});
+ const findings=[];const add=(level,title,detail,filePath=null)=>findings.push({level,title,detail,filePath});
  const packText=state.changes.get('pack.toml')?.text??state.files.get('pack.toml')?.text,indexText=state.changes.get('index.toml')?.text??state.files.get('index.toml')?.text;
  if(!packText)add('error','pack.toml がありません','Packwiz 初期化を実行してください。');
  if(!indexText)add('error','index.toml がありません','Packwiz のインデックスが見つかりません。');
@@ -169,14 +169,14 @@ async function validatePackIntegrity(){
    if(path.startsWith('/')||path.split('/').includes('..')){add('error','不正なファイルパス',path);continue;}
    if(entry.metafile===true&&!path.endsWith('.pw.toml'))add('warning','metafile の拡張子',path+' は .pw.toml ではありません。');
    if(path.endsWith('.pw.toml')){
-    const content=state.changes.get(path)?.text??state.files.get(path)?.text;if(typeof content!=='string'){add('error','メタデータを取得できません',path+' が存在しないか読み込めません。');continue;}
+    const content=state.changes.get(path)?.text??state.files.get(path)?.text;if(typeof content!=='string'){add('error','メタデータを取得できません',path+' が存在しないか読み込めません。',path);continue;}
     try{
      const obj=parseToml(content,path);
-     if(!entry.metafile)add('warning','metafile フラグ',path+' に metafile = true がありません。');
+     if(!entry.metafile)add('warning','metafile フラグ',path+' に metafile = true がありません。',path);
      const side=String(obj.side||'both').toLowerCase();
-     if(!['client','server','both'].includes(side))add('error','導入サイド',path+' の side が client/server/both のいずれでもありません。');
-     if(!obj.download?.url||!obj.download?.hash||!obj.download?.['hash-format'])add('error','ダウンロード情報',path+' に URL / hash-format / hash のいずれかがありません。');
-     const entryFormat=entry['hash-format']||idx['hash-format'];if(entry.hash&&entryFormat){try{const actual=await digestHex(content,entryFormat);if(actual!==String(entry.hash).toLowerCase())add('error','メタデータハッシュ',path+' の index.toml ハッシュが一致しません。');else add('ok','メタデータハッシュ',path+' のハッシュが一致しています。');}catch(e){add('warning','メタデータハッシュ',path+': '+e.message);}}else add('warning','メタデータハッシュ',path+' に index ハッシュ情報がありません。');
+     if(!['client','server','both'].includes(side))add('error','導入サイド',path+' の side が client/server/both のいずれでもありません。',path);
+     if(!obj.download?.url||!obj.download?.hash||!obj.download?.['hash-format'])add('error','ダウンロード情報',path+' に URL / hash-format / hash のいずれかがありません。',path);
+     const entryFormat=entry['hash-format']||idx['hash-format'];if(entry.hash&&entryFormat){try{const actual=await digestHex(content,entryFormat);if(actual!==String(entry.hash).toLowerCase())add('error','メタデータハッシュ',path+' の index.toml ハッシュが一致しません。',path);else add('ok','メタデータハッシュ',path+' のハッシュが一致しています。',path);}catch(e){add('warning','メタデータハッシュ',path+': '+e.message,path);}}else add('warning','メタデータハッシュ',path+' に index ハッシュ情報がありません。',path);
      const projectId=obj.update?.modrinth?.['mod-id'],versionId=obj.update?.modrinth?.version;
      if(projectId&&versionId){
       try{
@@ -184,17 +184,35 @@ async function validatePackIntegrity(){
        if(!vr.ok||!pr.ok)throw Error('Modrinth API からバージョン / プロジェクト情報を取得できません (HTTP '+(!vr.ok?vr.status:pr.status)+')');
        const [v,p]=await Promise.all([vr.json(),pr.json()]);
        const gameKnown=Array.isArray(v.game_versions),loaderKnown=Array.isArray(v.loaders),gameOk=gameKnown&&!!constraints&&v.game_versions.includes(constraints.minecraft),accepted=constraints?.acceptedLoaders||[],loaderOk=loaderKnown&&!!constraints&&v.loaders.some(x=>accepted.includes(String(x).toLowerCase()));
-       add(!gameKnown||!constraints?'unknown':gameOk?'ok':'error','Minecraft バージョン',path+': '+(!gameKnown||!constraints?'必要なバージョン情報を確認できません。':gameOk?'対応 '+constraints.minecraft:'現在の '+constraints.minecraft+' に非対応'));
-       add(!loaderKnown||!constraints?'unknown':loaderOk?'ok':'error','Mod Loader',path+': '+(!loaderKnown||!constraints?'必要なローダー情報を確認できません。':loaderOk?'対応 '+accepted.join(', '):'現在の '+accepted.join(', ')+' に非対応'));
+       add(!gameKnown||!constraints?'unknown':gameOk?'ok':'error','Minecraft バージョン',path+': '+(!gameKnown||!constraints?'必要なバージョン情報を確認できません。':gameOk?'対応 '+constraints.minecraft:'現在の '+constraints.minecraft+' に非対応'),path);
+       add(!loaderKnown||!constraints?'unknown':loaderOk?'ok':'error','Mod Loader',path+': '+(!loaderKnown||!constraints?'必要なローダー情報を確認できません。':loaderOk?'対応 '+accepted.join(', '):'現在の '+accepted.join(', ')+' に非対応'),path);
        const clientSide=String(p.client_side||'unknown').toLowerCase(),serverSide=String(p.server_side||'unknown').toLowerCase(),clientKnown=['required','optional','unsupported'].includes(clientSide),serverKnown=['required','optional','unsupported'].includes(serverSide),sideOk=!(clientSide==='unsupported'&&sideIncludes(side,'client'))&&!(serverSide==='unsupported'&&sideIncludes(side,'server'));
-       add(!clientKnown||!serverKnown?'unknown':sideOk?'ok':'error','導入サイド',path+': '+(!clientKnown||!serverKnown?'Modrinth のサイド情報が不足しています。':sideOk?'side='+side+' はプロジェクトの対応範囲内':'side='+side+' ですがプロジェクト側が該当環境を unsupported としています。'));
-      }catch(e){add('unknown','Modrinth 互換性',path+': '+e.message);}
-     }else add('unknown','Minecraft / Loader 互換性',path+': Modrinth の project/version ID がないため自動判定できません。');
-    }catch(e){add('error','メタデータ TOML',path+': '+e.message);}
+       add(!clientKnown||!serverKnown?'unknown':sideOk?'ok':'error','導入サイド',path+': '+(!clientKnown||!serverKnown?'Modrinth のサイド情報が不足しています。':sideOk?'side='+side+' はプロジェクトの対応範囲内':'side='+side+' ですがプロジェクト側が該当環境を unsupported としています。'),path);
+      }catch(e){add('unknown','Modrinth 互換性',path+': '+e.message,path);}
+     }else add('unknown','Minecraft / Loader 互換性',path+': Modrinth の project/version ID がないため自動判定できません。',path);
+    }catch(e){add('error','メタデータ TOML',path+': '+e.message,path);}
    }else{try{await remoteFileExists(path);add('ok','ファイル参照',path+' は GitHub リポジトリに存在します。');}catch(e){add('error','ファイル参照',path+' を取得できません: '+e.message);}if(/\.jar$/i.test(path))add('unknown','JAR 互換性',path+': 配布元の互換性メタデータがないため自動判定できません。');else add('unknown','ファイルハッシュ',path+': バイナリ / 通常ファイルの内容ハッシュは現在の検証対象外です。');}
   }
  }
- for(const f of findings){const row=document.createElement('div');row.className='integrity-row '+f.level;const b=document.createElement('strong');b.textContent=({ok:'正常',warning:'警告',error:'不整合',unknown:'判定不能'})[f.level]+' · '+f.title;const p=document.createElement('p');p.textContent=f.detail;row.append(b,p);out.append(row);}
+ const grouped=[],fileGroups=new Map();
+ for(const f of findings){
+  if(!f.filePath){grouped.push({level:f.level,title:f.title,items:[f]});continue;}
+  let group=fileGroups.get(f.filePath);
+  if(!group){group={filePath:f.filePath,items:[]};fileGroups.set(f.filePath,group);grouped.push(group);}
+  group.items.push(f);
+ }
+ const severity={ok:0,unknown:1,warning:2,error:3};
+ for(const group of grouped){
+  const level=group.level||group.items.reduce((worst,item)=>severity[item.level]>severity[worst]?item.level:worst,'ok');
+  const row=document.createElement('div');row.className='integrity-row '+level;
+  const b=document.createElement('strong');b.textContent=({ok:'正常',warning:'警告',error:'不整合',unknown:'判定不能'})[level]+' · '+(group.filePath||group.title);row.append(b);
+  if(group.filePath){
+   const list=document.createElement('ul');list.className='integrity-check-list';
+   for(const item of group.items){const li=document.createElement('li');const label=document.createElement('strong');label.textContent=({ok:'正常',warning:'警告',error:'不整合',unknown:'判定不能'})[item.level]+' · '+item.title+'：';li.append(label,document.createTextNode(item.detail));list.append(li);}
+   row.append(list);
+  }else{const p=document.createElement('p');p.textContent=group.items[0].detail;row.append(p);}
+  out.append(row);
+ }
  const counts={ok:0,warning:0,error:0,unknown:0};findings.forEach(f=>counts[f.level]++);status('integrityStatus','検証完了: 正常 '+counts.ok+' / 警告 '+counts.warning+' / 不整合 '+counts.error+' / 判定不能 '+counts.unknown,counts.error?'error':'ok');
 }
 async function initializePackwiz(){
