@@ -1,7 +1,7 @@
 import TOML from 'https://esm.sh/@iarna/toml@2.2.5';
 
 const $ = id => document.getElementById(id);
-const state = { token: '', files: new Map(), original: new Map(), changes: new Map(), mods: [], search: [], updateCandidates: [], connected: false, repoMeta: null, constraints: null, fileLimit: 80, packwizInitialized: false };
+const state = { token: '', files: new Map(), original: new Map(), changes: new Map(), mods: [], search: [], updateCandidates: [], connected: false, repoMeta: null, constraints: null, fileLimit: 80, packwizInitialized: false, integrityRepairPath: null };
 const API = 'https://api.github.com';
 const headers = () => ({Accept:'application/vnd.github+json', Authorization:`Bearer ${state.token}`, 'X-GitHub-Api-Version':'2022-11-28'});
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -149,7 +149,7 @@ async function digestHex(text,format){
 function sideIncludes(side,kind){const s=String(side||'both').toLowerCase();return s==='both'||s===kind;}
 async function remoteFileExists(path){const owner=encodeURIComponent($('owner').value.trim()),repo=encodeURIComponent($('repo').value.trim()),branch=encodeURIComponent($('branch').value.trim()||'main');const data=await gh(`/repos/${owner}/${repo}/contents/${encPath(path)}?ref=${branch}`);return !Array.isArray(data);}
 async function validatePackIntegrity(){
- assertConnected();const out=$('integrityResults');out.innerHTML='';status('integrityStatus','整合性を検証しています…');
+ assertConnected();updateBusy(2,'Packwiz 設定とインデックスを検証しています…','整合性検証');const out=$('integrityResults');out.innerHTML='';status('integrityStatus','整合性を検証しています…');
  const findings=[];const add=(level,title,detail,filePath=null)=>findings.push({level,title,detail,filePath});
  const packText=state.changes.get('pack.toml')?.text??state.files.get('pack.toml')?.text,indexText=state.changes.get('index.toml')?.text??state.files.get('index.toml')?.text;
  if(!packText)add('error','pack.toml がありません','Packwiz 初期化を実行してください。');
@@ -162,7 +162,9 @@ async function validatePackIntegrity(){
   if(indexPath!=='index.toml')add('warning','インデックス参照','pack.toml は '+indexPath+' を参照しています。現在の検証対象は index.toml です。ハッシュ照合は行いません。');
   else{const expected=String(pack.index?.hash||'').toLowerCase(),format=String(pack.index?.['hash-format']||'').toLowerCase();if(expected&&format){try{const actual=await digestHex(indexText,format);add(actual===expected?'ok':'error','index.toml ハッシュ',actual===expected?'pack.toml のハッシュと一致しています。':'不一致: expected '+expected+', actual '+actual);}catch(e){add('warning','index.toml ハッシュ',e.message);}}else add('warning','index.toml ハッシュ','pack.toml にハッシュ形式またはハッシュ値がありません。');}
   const seen=new Set();
+  let checkedEntries=0;
   for(const entry of idx.files){
+   checkedEntries++;updateBusy(5+Math.round(85*checkedEntries/Math.max(idx.files.length,1)),'登録ファイル '+checkedEntries+'/'+idx.files.length+' 件を検証しています…','ファイル検証');
    const path=String(entry.file||'');if(!path){add('error','空のファイルパス','index.toml に file がないエントリーがあります。');continue;}
    if(seen.has(path))add('error','重複したファイル登録',path);seen.add(path);
    if(!entry.hash)add('error','ファイルハッシュ',path+' に hash がありません。');if(!(entry['hash-format']||idx['hash-format']))add('error','ハッシュ形式',path+' に hash-format がなく、index.toml にも既定値がありません。');
@@ -211,9 +213,70 @@ async function validatePackIntegrity(){
    for(const item of group.items){const li=document.createElement('li');const label=document.createElement('strong');label.textContent=({ok:'正常',warning:'警告',error:'不整合',unknown:'判定不能'})[item.level]+' · '+item.title+'：';li.append(label,document.createTextNode(item.detail));list.append(li);}
    row.append(list);
   }else{const p=document.createElement('p');p.textContent=group.items[0].detail;row.append(p);}
+  if(group.filePath&&group.items.some(item=>item.level==='error'||item.level==='warning')){
+   const actions=document.createElement('div');actions.className='integrity-row-actions';
+   const repair=document.createElement('button');repair.type='button';repair.className='secondary';repair.textContent='修正案を作成';repair.dataset.repairPath=group.filePath;actions.append(repair);row.append(actions);
+  }
   out.append(row);
  }
- const counts={ok:0,warning:0,error:0,unknown:0};findings.forEach(f=>counts[f.level]++);status('integrityStatus','検証完了: 正常 '+counts.ok+' / 警告 '+counts.warning+' / 不整合 '+counts.error+' / 判定不能 '+counts.unknown,counts.error?'error':'ok');
+ out.querySelectorAll('[data-repair-path]').forEach(button=>button.addEventListener('click',()=>openIntegrityRepair(button.dataset.repairPath)));
+ const counts={ok:0,warning:0,error:0,unknown:0};findings.forEach(f=>counts[f.level]++);status('integrityStatus','検証完了: 正常 '+counts.ok+' / 警告 '+counts.warning+' / 不整合 '+counts.error+' / 判定不能 '+counts.unknown,counts.error?'error':'ok');updateBusy(100,'整合性の検証が完了しました。','完了');
+}
+async function openIntegrityRepair(path){
+ const content=state.changes.get(path)?.text??state.files.get(path)?.text;
+ if(typeof content!=='string')throw Error(path+' の内容を読み込めません。');
+ const idxText=state.changes.get('index.toml')?.text??state.files.get('index.toml')?.text;
+ if(!idxText)throw Error('index.toml がないため、メタデータのハッシュを更新できません。');
+ let obj=parseToml(content,path);
+ const idx=parseToml(idxText,'index.toml');
+ const entry=(idx.files||[]).find(item=>item.file===path);
+ if(!entry)throw Error(path+' が index.toml に登録されていません。');
+ // Safe defaults are proposals only; the user reviews and edits the complete TOML before applying.
+ entry.metafile=true;
+ if(!['client','server','both'].includes(String(obj.side||'').toLowerCase()))obj.side='both';
+ if(!obj.download||typeof obj.download!=='object')obj.download={url:'','hash-format':'sha512',hash:''};
+ else{
+  if(!obj.download['hash-format'])obj.download['hash-format']='sha512';
+  if(obj.download.url===undefined)obj.download.url='';
+  if(obj.download.hash===undefined)obj.download.hash='';
+ }
+ state.integrityRepairPath=path;
+ $('integrityRepairPath').textContent=path+' · metafile / side の既定値を提案しています。ダウンロード情報は正しい値を入力してください。';
+ $('integrityRepairEditor').value=TOML.stringify(obj).trimEnd()+'\n';
+ status('integrityRepairStatus','修正案を編集し、内容を確認してください。','');
+ $('integrityRepairDialog').showModal();
+}
+async function applyIntegrityRepair(){
+ const path=state.integrityRepairPath;
+ if(!path)throw Error('修正対象のファイルが選択されていません。');
+ const proposed=$('integrityRepairEditor').value;
+ const obj=parseToml(proposed,path);
+ if(!['client','server','both'].includes(String(obj.side||'').toLowerCase()))throw Error('side は client / server / both のいずれかを指定してください。');
+ const download=obj.download;
+ if(!download||typeof download.url!=='string'||!/^https?:\/\//i.test(download.url.trim()))throw Error('download.url に http:// または https:// から始まる URL を入力してください。');
+ if(!String(download['hash-format']||'').trim()||!String(download.hash||'').trim())throw Error('download.hash-format と download.hash を入力してください。');
+ const idxText=state.changes.get('index.toml')?.text??state.files.get('index.toml')?.text;
+ const packText=state.changes.get('pack.toml')?.text??state.files.get('pack.toml')?.text;
+ if(!idxText||!packText)throw Error('pack.toml / index.toml がないため、関連ハッシュを更新できません。');
+ const idx=parseToml(idxText,'index.toml'),pack=parseToml(packText,'pack.toml');
+ if(String(pack.index?.file||'index.toml')!=='index.toml')throw Error('pack.toml が index.toml 以外を参照しているため、自動ハッシュ更新はできません。');
+ const entry=(idx.files||[]).find(item=>item.file===path);
+ if(!entry)throw Error('index.toml に修正対象の登録がありません。');
+ entry.metafile=true;
+ const format=String(entry['hash-format']||idx['hash-format']||'').toLowerCase();
+ if(!format)throw Error('index.toml にメタデータ用の hash-format がありません。');
+ const normalized=TOML.stringify(obj).trimEnd()+'\n';
+ entry.hash=await digestHex(normalized,format);
+ const nextIndex=TOML.stringify(idx).trimEnd()+'\n';
+ const packFormat=String(pack.index?.['hash-format']||'').toLowerCase();
+ if(!packFormat)throw Error('pack.toml の index.hash-format がありません。');
+ pack.index.hash=await digestHex(nextIndex,packFormat);
+ setChange(path,normalized);
+ setChange('index.toml',nextIndex,{indexable:false});
+ setChange('pack.toml',TOML.stringify(pack).trimEnd()+'\n',{indexable:false});
+ $('integrityRepairDialog').close();
+ state.integrityRepairPath=null;
+ status('integrityStatus',path+' の修正案を変更予定に追加しました。再検証してからコミットしてください。','ok');
 }
 async function initializePackwiz(){
  assertConnected();if(state.files.has('pack.toml')||state.changes.has('pack.toml')){status('initializeStatus','pack.toml が既に存在するため初期化を中止しました。','error');return;}
@@ -337,6 +400,6 @@ async function uploadFiles(){assertConnected();const files=[...$('uploadFiles').
  setChange('index.toml',serializeIndex(idx),{indexable:false});await stagePackIndex();await refreshModViewFromChanges();renderChanges();status('uploadStatus',`${count} 件を追加予定にしました。index.toml のハッシュを生成済みです。コミット前に差分を確認してください。`,'ok');$('uploadFiles').value='';$('confirmJarCompat').checked=false;}catch(e){status('uploadStatus',e.message,'error');}}
 async function connect(){const token=$('token').value.trim(),owner=$('owner').value.trim(),repo=$('repo').value.trim(),branch=$('branch').value.trim()||'main';if(!token||!owner||!repo){status('repoStatus','PAT、所有者、リポジトリを入力してください。','error');return;}const btn=$('connect');btn.disabled=true;state.token=token;showBusy('GitHub リポジトリへ接続中');try{updateBusy(3,'GitHub 認証を確認しています…','認証');const r=await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,{headers:headers()});const d=await r.json();if(!r.ok)throw Error(d.message||`GitHub API error ${r.status}`);state.connected=true;state.repoMeta=d;$('authState').textContent='GitHub 接続済み';$('authState').style.borderColor='#238636';updateBusy(5,'リポジトリ情報を取得しました。ファイルを読み込みます…','接続');await loadRepo();updateBusy(100,'リポジトリの読み込みが完了しました。','完了');if(!$('initializePackPanel').hidden)refreshInitializationVersions().catch(e=>status('initializeStatus','初期化用バージョン一覧を取得できません: '+e.message,'error'));refreshVersionSelectors().catch(versionError=>status('versionConfigStatus','バージョン一覧を取得できませんでした: '+versionError.message,'error'));}catch(e){state.connected=false;status('repoStatus',e.message,'error');$('authState').textContent='接続失敗';}finally{hideBusy();btn.disabled=false;}}
 function disconnect(){state.token='';state.connected=false;state.files.clear();state.original.clear();state.changes.clear();state.mods=[];state.updateCandidates=[];renderUpdateCandidates();$('token').value='';$('authState').textContent='未接続';$('modList').innerHTML='<p class="hint">先に GitHub リポジトリへ接続してください。</p>';renderChanges();status('repoStatus','切断しました。メモリ上のトークンを破棄しました。','ok');}
-$('uploadButton').onclick=uploadFiles;$('validateIntegrity').onclick=()=>validatePackIntegrity().catch(e=>status('integrityStatus',e.message,'error'));$('initializePack').onclick=initializePackwiz;$('initLoader').addEventListener('change',()=>refreshInitializationLoaderVersions().catch(e=>status('initializeStatus',e.message,'error')));$('initMcVersion').addEventListener('change',()=>refreshInitializationLoaderVersions().catch(e=>status('initializeStatus',e.message,'error')));$('fileFilter').addEventListener('input',()=>{state.fileLimit=80;renderMods();});$('sideFilter').addEventListener('change',()=>{state.fileLimit=80;renderMods();});$('optionalFilter').addEventListener('change',()=>{state.fileLimit=80;renderMods();});$('showMoreFiles').onclick=()=>{state.fileLimit+=80;renderMods();};$('refreshVersionCatalog').onclick=()=>refreshVersionSelectors().catch(e=>status('versionConfigStatus',e.message,'error'));$('loader').addEventListener('change',()=>refreshVersionSelectors().catch(e=>status('versionConfigStatus',e.message,'error')));$('mcVersion').addEventListener('change',()=>refreshVersionSelectors().catch(e=>status('versionConfigStatus',e.message,'error')));$('applyPackVersions').onclick=applyPackVersions;$('connect').onclick=connect;$('disconnect').onclick=disconnect;$('searchMods').onclick=searchMods;$('refreshMods').onclick=async()=>{showBusy('リポジトリを再読み込み中');try{await loadRepo();}catch(e){status('repoStatus',e.message,'error');}finally{hideBusy();}};$('removeSelected').onclick=removeSelected;$('updateAll').onclick=updateAll;$('loadToml').onclick=loadToml;$('stageToml').onclick=stageToml;$('showDiff').onclick=showDiff;$('commit').onclick=commitChanges;
+$('uploadButton').onclick=uploadFiles;$('validateIntegrity').onclick=async()=>{showBusy('Packwiz 整合性を検証中');try{await validatePackIntegrity();}catch(e){status('integrityStatus',e.message,'error');}finally{hideBusy();}};$('cancelIntegrityRepair').onclick=()=>$('integrityRepairDialog').close();$('applyIntegrityRepair').onclick=()=>applyIntegrityRepair().catch(e=>status('integrityRepairStatus',e.message,'error'));$('initializePack').onclick=initializePackwiz;$('initLoader').addEventListener('change',()=>refreshInitializationLoaderVersions().catch(e=>status('initializeStatus',e.message,'error')));$('initMcVersion').addEventListener('change',()=>refreshInitializationLoaderVersions().catch(e=>status('initializeStatus',e.message,'error')));$('fileFilter').addEventListener('input',()=>{state.fileLimit=80;renderMods();});$('sideFilter').addEventListener('change',()=>{state.fileLimit=80;renderMods();});$('optionalFilter').addEventListener('change',()=>{state.fileLimit=80;renderMods();});$('showMoreFiles').onclick=()=>{state.fileLimit+=80;renderMods();};$('refreshVersionCatalog').onclick=()=>refreshVersionSelectors().catch(e=>status('versionConfigStatus',e.message,'error'));$('loader').addEventListener('change',()=>refreshVersionSelectors().catch(e=>status('versionConfigStatus',e.message,'error')));$('mcVersion').addEventListener('change',()=>refreshVersionSelectors().catch(e=>status('versionConfigStatus',e.message,'error')));$('applyPackVersions').onclick=applyPackVersions;$('connect').onclick=connect;$('disconnect').onclick=disconnect;$('searchMods').onclick=searchMods;$('refreshMods').onclick=async()=>{showBusy('リポジトリを再読み込み中');try{await loadRepo();}catch(e){status('repoStatus',e.message,'error');}finally{hideBusy();}};$('removeSelected').onclick=removeSelected;$('updateAll').onclick=updateAll;$('loadToml').onclick=loadToml;$('stageToml').onclick=stageToml;$('showDiff').onclick=showDiff;$('commit').onclick=commitChanges;
 $('cfAddById').onclick=cfAddById;
 window.addEventListener('pagehide',()=>{state.token='';});
