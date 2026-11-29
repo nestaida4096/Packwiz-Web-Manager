@@ -155,7 +155,7 @@ async function validatePackIntegrity(){
  if(!packText)add('error','pack.toml がありません','Packwiz 初期化を実行してください。');
  if(!indexText)add('error','index.toml がありません','Packwiz のインデックスが見つかりません。');
  let pack=null,idx=null,constraints=null;
- if(packText){try{pack=parseToml(packText,'pack.toml');constraints=getPackConstraints();add('ok','Minecraft / Mod Loader 設定',constraints.minecraft+' / '+constraints.loader+' '+(pack.versions?.[constraints.loader]||''));}catch(e){add('error','pack.toml の設定',e.message);}}
+ if(packText){try{pack=parseToml(packText,'pack.toml');if(!pack.name)add('error','パック名','pack.toml に name がありません。');if(!String(pack['pack-format']||'').startsWith('packwiz:'))add('error','pack-format','pack-format が packwiz: で始まっていません。');if(!pack.index?.file||!pack.index?.['hash-format']||!pack.index?.hash)add('error','index 設定','pack.toml の [index] に file / hash-format / hash が必要です。');constraints=getPackConstraints();add('ok','Minecraft / Mod Loader 設定',constraints.minecraft+' / '+constraints.loader+' '+(pack.versions?.[constraints.loader]||''));}catch(e){add('error','pack.toml の設定',e.message);}}
  if(indexText){try{idx=parseToml(indexText,'index.toml');if(!Array.isArray(idx.files))throw Error('files が配列ではありません。');add('ok','index.toml の TOML 構文','files: '+idx.files.length+' 件');}catch(e){add('error','index.toml の構文',e.message);}}
  if(pack&&idx){
   const indexPath=String(pack.index?.file||'index.toml');if(indexPath!=='index.toml')add('warning','インデックス参照','pack.toml は '+indexPath+' を参照しています。現在の検証対象は index.toml です。');
@@ -165,6 +165,7 @@ async function validatePackIntegrity(){
   for(const entry of idx.files){
    const path=String(entry.file||'');if(!path){add('error','空のファイルパス','index.toml に file がないエントリーがあります。');continue;}
    if(seen.has(path))add('error','重複したファイル登録',path);seen.add(path);
+   if(!entry.hash)add('error','ファイルハッシュ',path+' に hash がありません。');if(!(entry['hash-format']||idx['hash-format']))add('error','ハッシュ形式',path+' に hash-format がなく、index.toml にも既定値がありません。');
    if(path.startsWith('/')||path.split('/').includes('..')){add('error','不正なファイルパス',path);continue;}
    if(entry.metafile===true&&!path.endsWith('.pw.toml'))add('warning','metafile の拡張子',path+' は .pw.toml ではありません。');
    if(path.endsWith('.pw.toml')){
@@ -202,7 +203,7 @@ async function initializePackwiz(){
   const name=$('initPackName').value.trim(),author=$('initPackAuthor').value.trim(),version=$('initPackVersion').value.trim(),minecraft=$('initMcVersion').value,loader=$('initLoader').value,loaderVersion=$('initLoaderVersion').value.trim();
   if(!name||!author||!version||!minecraft||!loader||!loaderVersion)throw Error('すべての初期設定項目を入力してください。');
   let indexText="hash-format = \"sha256\"\nfiles = []\n";
-  if(state.files.has('index.toml')){const existing=parseToml(state.files.get('index.toml').text,'index.toml');if(!Array.isArray(existing.files))throw Error('既存の index.toml に files 配列がありません。上書きを防ぐため初期化を中止しました。');existing['hash-format']=existing['hash-format']||'sha256';indexText=TOML.stringify(existing).trimEnd()+'\\n';}
+  if(state.files.has('index.toml')){const existing=parseToml(state.files.get('index.toml').text,'index.toml');if(existing.files===undefined)existing.files=[];if(!Array.isArray(existing.files))throw Error('既存の index.toml の files が配列ではありません。上書きを防ぐため初期化を中止しました。');existing['hash-format']=existing['hash-format']||'sha256';indexText=TOML.stringify(existing).trimEnd()+'\\n';}
   const indexHash=await digestHex(indexText,'sha256');
   const pack={name,author,version,'pack-format':'packwiz:1.1.0',index:{file:'index.toml','hash-format':'sha256',hash:indexHash},versions:{minecraft,[loader]:loaderVersion}};
   const packText=TOML.stringify(pack).trimEnd()+'\n';
