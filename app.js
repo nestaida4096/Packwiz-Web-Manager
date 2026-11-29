@@ -121,7 +121,7 @@ async function loadRepo(){
  state.files.clear();state.original.clear();state.changes.clear();state.mods=[];state.updateCandidates=[];state.constraints=null;state.packwizInitialized=false;renderUpdateCandidates();
  for(const path of ['pack.toml','index.toml']){
   try{const c=await getContent(path);state.files.set(path,c);state.original.set(path,c.text);}
-  catch(e){if(!String(e.message).includes('404')&&!String(e.message).includes('Not Found'))throw e;}
+  catch(e){if(!String(e.message).includes('404')&&!String(e.message).includes('Not Found')&&!String(e.message).toLowerCase().includes('empty'))throw e;}
  }
  const hasPack=state.files.has('pack.toml'),hasIndex=state.files.has('index.toml');
  state.packwizInitialized=hasPack&&hasIndex;
@@ -156,11 +156,11 @@ async function validatePackIntegrity(){
  if(!indexText)add('error','index.toml がありません','Packwiz のインデックスが見つかりません。');
  let pack=null,idx=null,constraints=null;
  if(packText){try{pack=parseToml(packText,'pack.toml');if(!pack.name)add('error','パック名','pack.toml に name がありません。');if(!String(pack['pack-format']||'').startsWith('packwiz:'))add('error','pack-format','pack-format が packwiz: で始まっていません。');if(!pack.index?.file||!pack.index?.['hash-format']||!pack.index?.hash)add('error','index 設定','pack.toml の [index] に file / hash-format / hash が必要です。');constraints=getPackConstraints();add('ok','Minecraft / Mod Loader 設定',constraints.minecraft+' / '+constraints.loader+' '+(pack.versions?.[constraints.loader]||''));}catch(e){add('error','pack.toml の設定',e.message);}}
- if(indexText){try{idx=parseToml(indexText,'index.toml');if(!Array.isArray(idx.files))throw Error('files が配列ではありません。');add('ok','index.toml の TOML 構文','files: '+idx.files.length+' 件');}catch(e){add('error','index.toml の構文',e.message);}}
+ if(indexText){try{idx=parseToml(indexText,'index.toml');if(idx.files===undefined)idx.files=[];if(!Array.isArray(idx.files))throw Error('files が配列ではありません。');if(!idx['hash-format'])add('error','index.toml hash-format','既定の hash-format がありません。');add('ok','index.toml の TOML 構文','files: '+idx.files.length+' 件');}catch(e){add('error','index.toml の構文',e.message);}}
  if(pack&&idx){
-  const indexPath=String(pack.index?.file||'index.toml');if(indexPath!=='index.toml')add('warning','インデックス参照','pack.toml は '+indexPath+' を参照しています。現在の検証対象は index.toml です。');
-  const expected=String(pack.index?.hash||'').toLowerCase(),format=String(pack.index?.['hash-format']||'').toLowerCase();
-  if(expected&&format){try{const actual=await digestHex(indexText,format);add(actual===expected?'ok':'error','index.toml ハッシュ',actual===expected?'pack.toml のハッシュと一致しています。':'不一致: expected '+expected+', actual '+actual);}catch(e){add('warning','index.toml ハッシュ',e.message);}}else add('warning','index.toml ハッシュ','pack.toml にハッシュ形式またはハッシュ値がありません。');
+  const indexPath=String(pack.index?.file||'index.toml');
+  if(indexPath!=='index.toml')add('warning','インデックス参照','pack.toml は '+indexPath+' を参照しています。現在の検証対象は index.toml です。ハッシュ照合は行いません。');
+  else{const expected=String(pack.index?.hash||'').toLowerCase(),format=String(pack.index?.['hash-format']||'').toLowerCase();if(expected&&format){try{const actual=await digestHex(indexText,format);add(actual===expected?'ok':'error','index.toml ハッシュ',actual===expected?'pack.toml のハッシュと一致しています。':'不一致: expected '+expected+', actual '+actual);}catch(e){add('warning','index.toml ハッシュ',e.message);}}else add('warning','index.toml ハッシュ','pack.toml にハッシュ形式またはハッシュ値がありません。');}
   const seen=new Set();
   for(const entry of idx.files){
    const path=String(entry.file||'');if(!path){add('error','空のファイルパス','index.toml に file がないエントリーがあります。');continue;}
@@ -201,7 +201,7 @@ async function initializePackwiz(){
  assertConnected();if(state.files.has('pack.toml')||state.changes.has('pack.toml')){status('initializeStatus','pack.toml が既に存在するため初期化を中止しました。','error');return;}
  try{
   const name=$('initPackName').value.trim(),author=$('initPackAuthor').value.trim(),version=$('initPackVersion').value.trim(),minecraft=$('initMcVersion').value,loader=$('initLoader').value,loaderVersion=$('initLoaderVersion').value.trim();
-  if(!name||!author||!version||!minecraft||!loader||!loaderVersion)throw Error('すべての初期設定項目を入力してください。');
+  if(!name||!author||!version||!minecraft||!loader||!loaderVersion)throw Error('すべての初期設定項目を入力してください。');if(loader==='forge'&&!/^\\d+(?:\\.\\d+){1,3}(?:[-+][0-9A-Za-z.-]+)?$/.test(loaderVersion))throw Error('Forge バージョンは 47.4.0 のような形式で入力してください。');
   let indexText="hash-format = \"sha256\"\nfiles = []\n";
   if(state.files.has('index.toml')){const existing=parseToml(state.files.get('index.toml').text,'index.toml');if(existing.files===undefined)existing.files=[];if(!Array.isArray(existing.files))throw Error('既存の index.toml の files が配列ではありません。上書きを防ぐため初期化を中止しました。');existing['hash-format']=existing['hash-format']||'sha256';indexText=TOML.stringify(existing).trimEnd()+'\n';}
   const indexHash=await digestHex(indexText,'sha256');
