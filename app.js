@@ -169,7 +169,7 @@ async function validatePackIntegrity(){
    if(path.startsWith('/')||path.split('/').includes('..')){add('error','不正なファイルパス',path);continue;}
    if(entry.metafile===true&&!path.endsWith('.pw.toml'))add('warning','metafile の拡張子',path+' は .pw.toml ではありません。');
    if(path.endsWith('.pw.toml')){
-    const content=state.files.get(path)?.text;if(typeof content!=='string'){add('error','メタデータを取得できません',path+' が存在しないか読み込めません。');continue;}
+    const content=state.changes.get(path)?.text??state.files.get(path)?.text;if(typeof content!=='string'){add('error','メタデータを取得できません',path+' が存在しないか読み込めません。');continue;}
     try{
      const obj=parseToml(content,path);
      if(!entry.metafile)add('warning','metafile フラグ',path+' に metafile = true がありません。');
