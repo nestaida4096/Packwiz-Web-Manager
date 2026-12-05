@@ -191,3 +191,26 @@ header p{font-size:.76rem;margin:3px 0 0}
 body>header{max-width:none;margin:0;padding:15px clamp(18px,3vw,42px);background:#111a28;border-bottom:1px solid #2b394d}
 body>header h1{font-size:1.16rem;letter-spacing:-.02em}
 @media(max-width:680px){body>header{flex-direction:row;align-items:center;padding:12px 14px}body>header p{font-size:.72rem}}
+
+/* Repository-root file tree (not a card grid) */
+.dashboard-main .mod-list{display:block!important;max-height:none;overflow:visible;grid-template-columns:none!important}
+.repository-tree{display:block;border:1px solid #2c3e55;border-radius:10px;background:#0b1420;overflow:hidden}
+.tree-root{display:flex;align-items:center;gap:9px;padding:12px 15px;background:#14243a;border-bottom:1px solid #2c3e55;color:#dce9f8}
+.tree-root>span{color:#7fb2f2;font-size:1.05rem}.tree-root small{margin-left:auto;color:#8198b6;font-size:.72rem}
+.tree-folder{border-bottom:1px solid #1e3045}
+.tree-folder summary{display:flex;align-items:center;gap:9px;min-height:42px;padding:8px 14px;cursor:pointer;list-style:none;color:#c6d5e7}
+.tree-folder summary::-webkit-details-marker{display:none}
+.tree-folder summary:hover,.tree-file:hover{background:#132238}
+.tree-folder-icon{width:15px;color:#7fb2f2;transition:transform .15s}
+.tree-folder[open]>summary>.tree-folder-icon{transform:rotate(90deg)}
+.tree-name{font-weight:650}.tree-folder summary small{margin-left:auto;color:#8198b6;font-size:.72rem}
+.tree-children{margin-left:19px;border-left:1px solid #2b405a}
+.tree-file{display:flex;align-items:center;gap:10px;min-height:48px;padding:7px 12px;border-bottom:1px solid #192a3d}
+.tree-file label{display:flex;align-items:center;gap:9px;flex:1;min-width:0;cursor:pointer}
+.tree-file input[type=checkbox]{width:16px;flex:0 0 auto;margin:0}
+.tree-file-icon{display:inline-grid;place-items:center;min-width:31px;height:24px;padding:0 4px;border:1px solid #334b66;border-radius:5px;color:#9db8d5;font-size:.56rem;font-weight:750}
+.tree-file-copy{display:block;min-width:0}.tree-file-copy strong{display:block;color:#dce7f4;font-size:.84rem;overflow-wrap:anywhere}
+.tree-file-copy small{display:block;color:#8095ae;font-size:.7rem;overflow-wrap:anywhere}
+.tree-file-status{flex:0 0 auto;color:#8ea6c1;font-size:.68rem;white-space:nowrap}
+.tree-file button{flex:0 0 auto;padding:5px 9px;font-size:.75rem}
+@media(max-width:680px){.tree-file{align-items:flex-start;flex-wrap:wrap;padding:9px}.tree-file label{flex-basis:100%}.tree-file-status{margin-left:25px}.tree-file button{margin-left:auto}.tree-children{margin-left:12px}}
