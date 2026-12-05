@@ -55,6 +55,8 @@
 
 ## UI / version management improvements
 
+- The interface uses a left navigation sidebar and dashboard-style views for overview/connection, Mod addition, file management, integrity checks, TOML editing, and commit review. Existing tools remain available in their respective views rather than being removed from the page.
+- Modrinth search candidates show author, project type, license, supported client/server sides, download/follower counts, version count, categories, and publication/update dates inline. The candidate cards no longer require opening Modrinth to inspect this information.
 - The GitHub connection workflow keeps a modal open while repository metadata, `pack.toml`, `index.toml`, and indexed text/metadata files are read. It reports phase-based progress and a percentage. The percentage is an estimate based on completed stages/files, not a byte-level network transfer measurement.
 - Minecraft release versions are loaded from the Modrinth game-version catalog. Fabric and Quilt loader versions are loaded from their official metadata APIs; Forge versions use the official Forge promotions catalog; NeoForge versions use its Maven metadata.
 - Select the Minecraft version, loader family, and loader version, then choose **pack.toml に適用**. This stages the `[versions]` changes in `pack.toml`; it does not commit them automatically. The existing unrelated `pack.toml` fields are preserved.
