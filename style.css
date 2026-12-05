@@ -284,3 +284,51 @@ body>header h1{font-size:1.16rem;letter-spacing:-.02em}
  #modList .tree-file-status{grid-column:1;grid-row:2;margin-left:25px!important;text-align:left}
  #modList .tree-file button{grid-column:2;grid-row:2}
 }
+
+/* Let Modrinth candidate details use the complete card width */
+#results .mod-candidate{
+ display:grid!important;
+ grid-template-columns:minmax(0,1fr)!important;
+ width:100%!important;
+ max-width:none!important;
+}
+#results .mod-candidate .result-main{
+ display:flex!important;
+ align-items:flex-start!important;
+ width:100%!important;
+ min-width:0!important;
+}
+#results .mod-candidate .result-copy{
+ flex:1 1 0%!important;
+ width:100%!important;
+ min-width:0!important;
+}
+#results .mod-candidate .result-description,
+#results .mod-candidate .result-meta-grid,
+#results .mod-candidate .candidate-version-info,
+#results .mod-candidate .result-sides,
+#results .mod-candidate .candidate-provider-info{
+ width:100%!important;
+ max-width:none!important;
+}
+#results .mod-candidate .result-meta-grid{
+ grid-template-columns:repeat(3,minmax(0,1fr))!important;
+}
+#results .mod-candidate .candidate-provider-info{
+ grid-template-columns:repeat(2,minmax(0,1fr))!important;
+}
+#results .mod-candidate .result-actions{
+ display:flex!important;
+ justify-content:flex-end!important;
+ width:100%!important;
+}
+@media(max-width:760px){
+ #results .mod-candidate .result-meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #results .mod-candidate .candidate-provider-info{grid-template-columns:1fr!important}
+}
+@media(max-width:520px){
+ #results .mod-candidate .result-main{flex-direction:column!important}
+ #results .mod-candidate .result-icon{width:48px;height:48px;flex-basis:48px}
+ #results .mod-candidate .result-meta-grid{grid-template-columns:1fr!important}
+ #results .mod-candidate .result-actions button{width:100%}
+}
