@@ -329,23 +329,29 @@ function renderSearch(){
  const el=$('results');el.innerHTML='';
  if(!state.search.length){el.innerHTML='<p class="hint">検索結果はありません。</p>';return;}
  for(const hit of state.search){
-  const row=document.createElement('article');row.className='result result-rich';
+  const row=document.createElement('article');row.className='result result-rich mod-candidate';
   const icon=hit.icon_url?'<img class="result-icon" src="'+esc(hit.icon_url)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'<div class="result-icon result-icon-placeholder" aria-hidden="true">MOD</div>';
   const categories=(hit.display_categories||hit.categories||[]).slice(0,8);
   const modified=hit.date_modified?new Date(hit.date_modified).toLocaleDateString():'不明';
   const created=hit.date_created?new Date(hit.date_created).toLocaleDateString():'不明';
   const type=hit.project_type||'不明';
+  const license=typeof hit.license==='string'?hit.license:(hit.license?.id||hit.license?.name||'不明');
+  const versions=Array.isArray(hit.versions)?hit.versions:[];
+  const shownVersions=versions.slice(0,10);
+  const versionText=shownVersions.length?shownVersions.join(', ')+(versions.length>shownVersions.length?' ほか '+(versions.length-shownVersions.length)+' 件':''):'検索結果に記載なし';
+  const loaderNames=['fabric','forge','neoforge','quilt'];
+  const loaders=(hit.categories||[]).filter(x=>loaderNames.includes(String(x).toLowerCase()));
   const meta=[
    '<span class="result-chip">作者: '+esc(hit.author||'不明')+'</span>',
    '<span class="result-chip">種別: '+esc(type)+'</span>',
-   '<span class="result-chip">ライセンス: '+esc(hit.license||'不明')+'</span>',
-   '<span class="result-chip">MC バージョン数: '+Number(hit.versions||0).toLocaleString()+'</span>',
+   '<span class="result-chip">ライセンス: '+esc(license)+'</span>',
    '<span class="result-chip">更新: '+esc(modified)+'</span>',
    '<span class="result-chip">公開: '+esc(created)+'</span>'
   ].join('');
   const sides='<div class="result-sides"><span>Client <strong>'+esc(hit.client_side||'unknown')+'</strong></span><span>Server <strong>'+esc(hit.server_side||'unknown')+'</strong></span></div>';
   const tags=categories.length?categories.map(x=>'<span class="category-chip">'+esc(x)+'</span>').join(''):'<span class="hint">カテゴリ情報なし</span>';
-  row.innerHTML='<div class="result-main">'+icon+'<div class="result-copy"><div class="result-title-line"><h3>'+esc(hit.title)+'</h3><span class="project-type">'+esc(type)+'</span></div><p class="result-slug">'+esc(hit.slug)+' · '+esc(hit.project_id)+'</p><p class="result-description">'+esc(hit.description||'説明は登録されていません。')+'</p><div class="result-stats"><span><strong>'+Number(hit.downloads||0).toLocaleString()+'</strong> ダウンロード</span><span><strong>'+Number(hit.follows||0).toLocaleString()+'</strong> フォロワー</span></div><div class="result-meta-grid">'+meta+'</div>'+sides+'<div class="result-categories">'+tags+'</div></div></div><div class="result-actions"><button data-add="'+esc(hit.project_id)+'" class="primary">互換性確認して追加</button></div>';
+  const loaderTags=loaders.length?loaders.map(x=>'<span class="category-chip loader-chip">'+esc(x)+'</span>').join(''):'<span class="hint">ローダー情報はバージョン選択時に再確認</span>';
+  row.innerHTML='<div class="result-main">'+icon+'<div class="result-copy"><div class="result-title-line"><h3>'+esc(hit.title)+'</h3><span class="project-type">'+esc(type)+'</span></div><p class="result-slug">'+esc(hit.slug)+' · Project ID: '+esc(hit.project_id)+'</p><p class="result-description">'+esc(hit.description||'説明は登録されていません。')+'</p><div class="result-stats"><span><strong>'+Number(hit.downloads||0).toLocaleString()+'</strong> ダウンロード</span><span><strong>'+Number(hit.follows||0).toLocaleString()+'</strong> フォロワー</span></div><div class="result-meta-grid">'+meta+'</div><div class="candidate-version-info"><strong>対応 Minecraft バージョン</strong><p>'+esc(versionText)+'</p></div>'+sides+'<div class="candidate-provider-info"><div><strong>対応ローダー</strong><div class="result-categories">'+loaderTags+'</div></div><div><strong>カテゴリ</strong><div class="result-categories">'+tags+'</div></div></div></div></div><div class="result-actions"><button data-add="'+esc(hit.project_id)+'" class="primary">互換性を確認して追加</button></div>';
   el.append(row);
  }
  el.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>addMod(b.dataset.add));
