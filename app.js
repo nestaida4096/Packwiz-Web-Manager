@@ -1,7 +1,7 @@
 import TOML from 'https://esm.sh/@iarna/toml@2.2.5';
 
 const $ = id => document.getElementById(id);
-const state = { token: '', files: new Map(), original: new Map(), changes: new Map(), mods: [], search: [], updateCandidates: [], connected: false, repoMeta: null, constraints: null, fileLimit: 80, packwizInitialized: false, integrityRepairPath: null };
+const state = { token: '', files: new Map(), original: new Map(), changes: new Map(), mods: [], search: [], updateCandidates: [], connected: false, repoMeta: null, constraints: null, fileLimit: 80, repoTree: [], expandedFolders: new Set(), packwizInitialized: false, integrityRepairPath: null };
 const API = 'https://api.github.com';
 const headers = () => ({Accept:'application/vnd.github+json', Authorization:`Bearer ${state.token}`, 'X-GitHub-Api-Version':'2022-11-28'});
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -46,6 +46,14 @@ function tomlString(s){return JSON.stringify(String(s));}
 function parseToml(s,path){try{return TOML.parse(s);}catch(e){throw Error(`${path} の TOML 構文エラー: ${e.message}`);}}
 function setChange(path,text,options={}){const previous=state.changes.get(path);state.changes.set(path,{text,sha:state.files.get(path)?.sha||null,original:state.original.get(path)??null,indexable:options.indexable??previous?.indexable??path.endsWith('.pw.toml')});renderChanges();}
 function renderChanges(){const el=$('changeList');if(!state.changes.size){el.innerHTML='<p class="hint">変更はありません。</p>';return;}el.innerHTML='';for(const [path,c] of state.changes){const row=document.createElement('div');row.className='change-row';row.innerHTML=`<div><strong>${esc(path)}</strong><p class="hint">${c.original===null?'新規ファイル':'変更済みファイル'}</p></div><button data-revert="${esc(path)}">取り消す</button>`;el.append(row);}el.querySelectorAll('[data-revert]').forEach(b=>b.onclick=()=>{state.changes.delete(b.dataset.revert);renderChanges();});}
+async function loadRepositoryTree(){
+ const owner=encodeURIComponent($('owner').value.trim()),repo=encodeURIComponent($('repo').value.trim()),branch=($('branch').value.trim()||'main').split('/').map(encodeURIComponent).join('/');
+ const ref=await gh(`/repos/${owner}/${repo}/git/ref/heads/${branch}`);
+ const commit=await gh(`/repos/${owner}/${repo}/git/commits/${ref.object.sha}`);
+ const tree=await gh(`/repos/${owner}/${repo}/git/trees/${commit.tree.sha}?recursive=1`);
+ if(tree.truncated)throw Error('リポジトリのファイル数が GitHub API の取得上限を超えています。完全な一覧を表示できません。');
+ state.repoTree=(tree.tree||[]).filter(item=>item.type==='blob'||item.type==='tree').map(item=>({path:item.path,type:item.type,size:item.size||0}));
+}
 function wildcardRegex(pattern){
  let source='';
  const slash=String.fromCharCode(92);
@@ -63,24 +71,67 @@ function renderMods(){
  const matcher=pattern?wildcardRegex(pattern):null;
  const side=$('sideFilter')?.value||'all';
  const optional=$('optionalFilter')?.value||'all';
- const filtered=state.mods.filter(m=>{
-  const meta=m.obj||{};
+ const indexed=new Map(state.mods.map(m=>[m.path,m]));
+ const entries=new Map();
+ for(const item of state.repoTree||[]){
+  if(item.type!=='blob')continue;
+  const pending=state.changes.get(item.path);
+  if(pending?.deleted)continue;
+  entries.set(item.path,{path:item.path,name:item.path.split('/').pop(),source:'repository',size:item.size||0});
+ }
+ for(const m of state.mods)if(!entries.has(m.path))entries.set(m.path,{path:m.path,name:m.name,source:'index'});
+ for(const [path,c] of state.changes){
+  if(c.deleted){entries.delete(path);continue;}
+  if(c.original===null||!entries.has(path))entries.set(path,{path,name:c.filename||path.split('/').pop(),source:'pending',size:c.size||0});
+ }
+ const filtered=[...entries.values()].filter(file=>{
+  const meta=indexed.get(file.path)?.obj||{};
   const modSide=['client','server','both'].includes(String(meta.side||'').toLowerCase())?String(meta.side).toLowerCase():'unknown';
   const isOptional=meta.option?.optional===true;
-  const matchesName=!pattern||(matcher&&(matcher.test(m.path.toLowerCase())||matcher.test(m.name.toLowerCase())));
+  const matchesName=!pattern||(matcher&&(matcher.test(file.path.toLowerCase())||matcher.test(file.name.toLowerCase())));
   return (side==='all'||modSide===side)&&(optional==='all'||(optional==='optional'?isOptional:!isOptional))&&matchesName;
  });
- $('fileCount').textContent=filtered.length+' 件中 '+Math.min(filtered.length,state.fileLimit)+' 件を表示';
- if(!filtered.length){el.innerHTML='<p class="hint">'+(state.mods.length?'検索条件に一致するファイルはありません。':'index.toml に登録されたファイルはありません。')+'</p>';$('showMoreFiles').hidden=true;return;}
- for(const m of filtered.slice(0,state.fileLimit)){
-  const row=document.createElement('div');row.className='mod-row';
-  const kind=m.isMeta?'Packwiz メタデータ':(/\\.jar$/i.test(m.path)?'JAR ファイル':'インデックス登録ファイル');
-  const canEdit=/\\.(pw\\.toml|toml|json|cfg|conf|txt|properties|yml|yaml|mcmeta)$/i.test(m.path)&&!m.isBinary;
-  row.innerHTML='<label><input type="checkbox" value="'+esc(m.path)+'"><span><strong>'+esc(m.name)+'</strong><small>'+esc(m.path)+' · '+esc(kind)+(m.projectId?' · Modrinth ID: '+esc(m.projectId):(m.curseforgeId?' · CurseForge ID: '+esc(m.curseforgeId):''))+'</small></span></label>'+(canEdit?'<button class="secondary" data-edit="'+esc(m.path)+'">ファイル編集</button>':'');
-  el.append(row);
+ $('fileCount').textContent=filtered.length+' 件（リポジトリ全体）';
+ if(!filtered.length){el.innerHTML='<p class="hint">'+(state.repoTree.length?'検索条件に一致するファイルはありません。':'リポジトリにファイルがありません。')+'</p>';$('showMoreFiles').hidden=true;return;}
+ const visible=new Set(filtered.map(x=>x.path));
+ const directories=new Map();
+ for(const file of filtered){
+  const parts=file.path.split('/');
+  for(let i=1;i<parts.length;i++){
+   const dir=parts.slice(0,i).join('/');
+   if(!directories.has(dir))directories.set(dir,new Set());
+   directories.get(dir).add(file.path);
+  }
  }
- $('showMoreFiles').hidden=filtered.length<=state.fileLimit;
- $('showMoreFiles').textContent='さらに '+Math.min(80,filtered.length-state.fileLimit)+' 件表示';
+ const root={dirs:new Map(),files:[]};
+ for(const file of filtered){
+  const parts=file.path.split('/');let node=root;
+  for(const part of parts.slice(0,-1)){
+   if(!node.dirs.has(part))node.dirs.set(part,{path:node.path?node.path+'/'+part:part,dirs:new Map(),files:[]});
+   node=node.dirs.get(part);
+  }
+  node.files.push(file);
+ }
+ const renderNode=(node)=>{
+  const dirs=[...node.dirs.values()].sort((a,b)=>a.path.localeCompare(b.path));
+  const files=node.files.sort((a,b)=>a.name.localeCompare(b.name));
+  let html='';
+  for(const dir of dirs){
+   const open=state.expandedFolders.has(dir.path)||!!pattern;
+   html+='<details class="tree-folder" data-folder="'+esc(dir.path)+'" '+(open?'open':'')+'><summary><span class="tree-folder-icon">▸</span><span class="tree-name">'+esc(dir.path.split('/').pop())+'</span><small>'+directories.get(dir.path)?.size+' 件</small></summary><div class="tree-children">'+renderNode(dir)+'</div></details>';
+  }
+  for(const file of files){
+   const m=indexed.get(file.path),meta=m?.obj||{};
+   const kind=m?.isMeta?'Packwiz メタデータ':(/\\.jar$/i.test(file.path)?'JAR ファイル':m?'インデックス登録ファイル':'リポジトリファイル');
+   const canEdit=/\\.(pw\\.toml|toml|json|cfg|conf|txt|properties|yml|yaml|mcmeta)$/i.test(file.path)&&!m?.isBinary;
+   const statusLabel=state.changes.get(file.path)?.deleted?'削除予定':state.changes.has(file.path)?'変更予定':m?'Packwiz 登録':'未登録';
+   html+='<div class="tree-file"><label><input type="checkbox" value="'+esc(file.path)+'"><span class="tree-file-icon">'+(/\\.jar$/i.test(file.path)?'JAR':'FILE')+'</span><span class="tree-file-copy"><strong>'+esc(file.name)+'</strong><small>'+esc(file.path)+' · '+esc(kind)+(m?.projectId?' · Modrinth ID: '+esc(m.projectId):(m?.curseforgeId?' · CurseForge ID: '+esc(m.curseforgeId):''))+'</small></span></label><span class="tree-file-status">'+esc(statusLabel)+'</span>'+(canEdit?'<button class="secondary" data-edit="'+esc(file.path)+'">編集</button>':'')+'</div>';
+  }
+  return html;
+ };
+ el.innerHTML='<div class="repository-tree"><div class="tree-root"><span>⌂</span><strong>/</strong><small>リポジトリルート</small></div>'+renderNode(root)+'</div>';
+ el.querySelectorAll('details[data-folder]').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)state.expandedFolders.add(d.dataset.folder);else state.expandedFolders.delete(d.dataset.folder);}));
+ $('showMoreFiles').hidden=true;
  el.querySelectorAll('[data-edit]').forEach(b=>b.onclick=async()=>{try{const path=b.dataset.edit;if(!$('tomlFile').querySelector('option[value="'+CSS.escape(path)+'"]'))$('tomlFile').add(new Option(path,path));$('tomlFile').value=path;await loadTomlFile(path);}catch(e){status('repoStatus',e.message,'error');}});
 }
 function hasSinytraConnector(){
@@ -128,6 +179,8 @@ async function loadRepo(){
  $('initializePackPanel').hidden=hasPack;
  $('integrityPanel').hidden=!hasPack;
  if(hasPack){try{state.constraints=getPackConstraints();$('mcVersion').value=state.constraints.minecraft;$('loader').value=state.constraints.loader;}catch(e){status('repoStatus','pack.toml を読み込みましたが、互換性設定に問題があります: '+e.message,'error');}}
+ updateBusy(12,'リポジトリ全体のファイルツリーを取得しています…','ファイルツリー');
+ await loadRepositoryTree();
  updateBusy(18,'index.toml の登録内容を解析しています…','インデックス解析');
  let entries=[];if(hasIndex){const idx=parseToml(state.files.get('index.toml').text,'index.toml');entries=Array.isArray(idx.files)?idx.files:[];}
  const valid=entries.map(entry=>({entry,path:String(entry.file||'')})).filter(x=>x.path&&!x.path.startsWith('/')&&!x.path.split('/').includes('..'));
@@ -407,7 +460,20 @@ setChange(path,metaText+'\n',{indexable:true});await stagePackIndex();await refr
 function cfManualHashValid(format,hash){const lengths={sha256:64,sha512:128,sha1:40,md5:32};if(format==='murmur2')return /^[0-9]+$/.test(hash);return new RegExp('^[a-f0-9]{'+lengths[format]+'}$','i').test(hash);}
 async function cfAddById(){try{assertConnected();const modId=Number($('cfModId').value.trim()),fileId=Number($('cfFileId').value.trim());const name=$('cfModName').value.trim();const rawUrl=$('cfManualUrl').value.trim(),filename=$('cfManualFilename').value.trim(),format=$('cfManualHashFormat').value,hash=$('cfManualHash').value.trim().toLowerCase();if(!Number.isSafeInteger(modId)||modId<=0||!Number.isSafeInteger(fileId)||fileId<=0)throw Error('Mod IDとFile IDは正の整数で入力してください。');const url=new URL(rawUrl);if(!['https:','http:'].includes(url.protocol))throw Error('ダウンロードURLはHTTPまたはHTTPSにしてください。');if(!filename||filename.includes('/')||filename.includes('\\')||filename==='.'||filename==='..')throw Error('ファイル名を正しく入力してください。');if(!cfManualHashValid(format,hash))throw Error('ハッシュ値の形式または桁数が正しくありません。');const modName=name||filename.replace(/\.[^.]+$/,'');const path='mods/'+fileNameSafe(modName)+'-'+modId+'.pw.toml';if(state.files.has(path)||state.changes.has(path))throw Error(path+' は既に存在します。');const meta={name:modName,filename,side:'both',download:{url:url.href,'hash-format':format,hash},update:{curseforge:{'project-id':modId,'file-id':fileId}}};const textOut=TOML.stringify(meta).trimEnd()+'\n';parseToml(textOut,path);setChange(path,textOut,{indexable:true});await stagePackIndex();await refreshModViewFromChanges();status('cfIdStatus',modName+' を登録しました。API照会・互換性検査は行っていません。','ok');}catch(e){status('cfIdStatus',e.message,'error');}}
 async function refreshModViewFromChanges(){const idxText=state.changes.get('index.toml')?.text??state.files.get('index.toml')?.text;if(!idxText)return;const idx=parseToml(idxText,'index.toml');const merged=new Map(state.files);for(const [path,c] of state.changes){if(c.deleted)merged.delete(path);else merged.set(path,{text:c.text,sha:c.sha,binary:!!c.base64});}state.mods=[];for(const ent of idx.files||[]){const path=String(ent.file||''),c=merged.get(path),isMeta=ent.metafile===true&&path.endsWith('.pw.toml');let obj=null,projectId=null,curseforgeId=null,name=path.split('/').pop();if(isMeta&&c?.text){try{obj=parseToml(c.text,path);name=obj.name||name.replace('.pw.toml','');projectId=obj.update?.modrinth?.['mod-id']||null;curseforgeId=obj.update?.curseforge?.['project-id']||null;}catch{}}state.mods.push({path,name,projectId,curseforgeId,obj,entry:ent,isMeta,isBinary:/\.(jar|zip|png|jpg|jpeg|webp|ogg|mp3|pdf|dat|nbt)$/i.test(path)});}renderMods();}
-async function removeSelected(){assertConnected();const paths=[...$('modList').querySelectorAll('input[type=checkbox]:checked')].map(x=>x.value);if(!paths.length){status('repoStatus','削除するファイルを選択してください。','error');return;}if(!confirm(`選択した ${paths.length} 件を index.toml から外し、リポジトリ内のファイルも削除対象にしますか？`))return;try{const idx=indexObject();idx.files=(idx.files||[]).filter(e=>!paths.includes(e.file));setChange('index.toml',serializeIndex(idx),{indexable:false});for(const path of paths){state.changes.set(path,{text:'',sha:state.files.get(path)?.sha||null,original:state.original.get(path)??null,deleted:true,indexable:false});}await stagePackIndex();await refreshModViewFromChanges();renderChanges();status('repoStatus',`${paths.length} 件を削除対象にしました。index.toml から解除し、リポジトリ内のファイルもコミット時に削除します。`,'ok');}catch(e){status('repoStatus',e.message,'error');}}
+async function removeSelected(){
+ assertConnected();
+ const paths=[...$('modList').querySelectorAll('input[type=checkbox]:checked')].map(x=>x.value);
+ if(!paths.length){status('repoStatus','削除するファイルを選択してください。','error');return;}
+ if(!confirm(`選択した ${paths.length} 件をリポジトリから削除予定にしますか？ Packwiz 登録ファイルは index.toml からも解除されます。`))return;
+ try{
+  const hasIndex=state.files.has('index.toml')||state.changes.has('index.toml');
+  if(hasIndex){const idx=indexObject();idx.files=(idx.files||[]).filter(e=>!paths.includes(e.file));setChange('index.toml',serializeIndex(idx),{indexable:false});}
+  for(const path of paths)state.changes.set(path,{text:'',sha:state.files.get(path)?.sha||null,original:state.original.get(path)??null,deleted:true,indexable:false});
+  if(hasIndex)await stagePackIndex();
+  await refreshModViewFromChanges();renderMods();renderChanges();
+  status('repoStatus',`${paths.length} 件を削除予定にしました。${hasIndex?' Packwiz 登録も解除されます。':''} コミット時にリポジトリから削除されます。`,'ok');
+ }catch(e){status('repoStatus',e.message,'error');}
+}
 async function getVersionInfo(versionId){if(!versionId)return null;const r=await fetch(`https://api.modrinth.com/v2/version/${encodeURIComponent(versionId)}`);if(!r.ok)return null;return r.json();}
 function versionLabel(v){if(!v)return '不明';return `${v.version_number||v.name||v.id}${v.name&&v.version_number&&v.name!==v.version_number?' ('+v.name+')':''}`;}
 function renderUpdateCandidates(){const el=$('updateCandidates');el.innerHTML='';if(!state.updateCandidates.length){el.innerHTML='<p class="hint">確認待ちの更新候補はありません。</p>';return;}for(const c of state.updateCandidates){const row=document.createElement('article');row.className='update-row';row.innerHTML=`<div><h4>${esc(c.name)}</h4><div class="update-versions"><div class="version-box"><small>現在のバージョン</small><strong>${esc(versionLabel(c.currentVersion))}</strong></div><span aria-hidden="true">→</span><div class="version-box"><small>更新先</small><strong>${esc(versionLabel(c.nextVersion))}</strong></div></div><p class="hint">${esc(c.path)} · ${esc(c.nextFile.filename)} · ${esc(c.nextVersion.date_published||'')}</p><p class="compatibility-ok">互換性確認済み: Minecraft ${esc(c.minecraft)} / ${esc(c.loader)}</p></div><div class="update-actions"><button data-accept-update="${esc(c.key)}">変更予定に追加</button><button class="secondary" data-reject-update="${esc(c.key)}">却下</button></div>`;el.append(row);}el.querySelectorAll('[data-accept-update]').forEach(b=>b.onclick=()=>acceptUpdate(b.dataset.acceptUpdate));el.querySelectorAll('[data-reject-update]').forEach(b=>b.onclick=()=>{const c=state.updateCandidates.find(x=>x.key===b.dataset.rejectUpdate);state.updateCandidates=state.updateCandidates.filter(x=>x.key!==b.dataset.rejectUpdate);renderUpdateCandidates();status('searchStatus',`${c?.name||'更新候補'} を却下しました。変更予定には追加していません。`,'ok');});}
@@ -423,7 +489,7 @@ function bytesToBase64(bytes){let binary='';for(let i=0;i<bytes.length;i+=0x8000
 async function uploadFiles(){assertConnected();const files=[...$('uploadFiles').files];if(!files.length){status('uploadStatus','追加するファイルを選択してください。','error');return;}const dir=$('uploadDir').value.trim().replace(/\\/g,'/').replace(/^\/+|\/+$/g,'');try{if(files.some(f=>/\.jar$/i.test(f.name))&&!$('confirmJarCompat').checked)throw Error('Modrinth 外の JAR は互換性を自動確認できません。Minecraft バージョンと Mod Loader への対応を確認してからチェックを入れてください。');for(const file of files)if(file.size>25*1024*1024)throw Error(`${file.name} は25 MiBを超えています。静的ブラウザー管理では大容量ファイルのアップロードを制限しています。`);const idx=indexObject();const paths=files.map(f=>safeRepoPath(dir?`${dir}/${f.name}`:f.name));for(const path of paths)if((idx.files||[]).some(e=>e.file===path)||state.changes.has(path))throw Error(`${path} は既に index.toml または変更予定に存在します。上書きは行いません。`);let count=0;for(let i=0;i<files.length;i++){const file=files[i];const path=paths[i];const bytes=new Uint8Array(await file.arrayBuffer());const base64=bytesToBase64(bytes);const digest=await crypto.subtle.digest('SHA-256',bytes);const hash=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');state.changes.set(path,{text:null,base64,indexable:true,indexHash:hash,sha:null,original:null,filename:file.name,size:file.size});idx.files.push({file:path,'hash-format':'sha256',hash});count++;}
  setChange('index.toml',serializeIndex(idx),{indexable:false});await stagePackIndex();await refreshModViewFromChanges();renderChanges();status('uploadStatus',`${count} 件を追加予定にしました。index.toml のハッシュを生成済みです。コミット前に差分を確認してください。`,'ok');$('uploadFiles').value='';$('confirmJarCompat').checked=false;}catch(e){status('uploadStatus',e.message,'error');}}
 async function connect(){const token=$('token').value.trim(),owner=$('owner').value.trim(),repo=$('repo').value.trim(),branch=$('branch').value.trim()||'main';if(!token||!owner||!repo){status('repoStatus','PAT、所有者、リポジトリを入力してください。','error');return;}const btn=$('connect');btn.disabled=true;state.token=token;showBusy('GitHub リポジトリへ接続中');try{updateBusy(3,'GitHub 認証を確認しています…','認証');const r=await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,{headers:headers()});const d=await r.json();if(!r.ok)throw Error(d.message||`GitHub API error ${r.status}`);state.connected=true;state.repoMeta=d;$('authState').textContent='GitHub 接続済み';$('authState').style.borderColor='#238636';updateBusy(5,'リポジトリ情報を取得しました。ファイルを読み込みます…','接続');await loadRepo();updateBusy(100,'リポジトリの読み込みが完了しました。','完了');if(!$('initializePackPanel').hidden)refreshInitializationVersions().catch(e=>status('initializeStatus','初期化用バージョン一覧を取得できません: '+e.message,'error'));refreshVersionSelectors().catch(versionError=>status('versionConfigStatus','バージョン一覧を取得できませんでした: '+versionError.message,'error'));}catch(e){state.connected=false;status('repoStatus',e.message,'error');$('authState').textContent='接続失敗';}finally{hideBusy();btn.disabled=false;}}
-function disconnect(){state.token='';state.connected=false;state.files.clear();state.original.clear();state.changes.clear();state.mods=[];state.updateCandidates=[];renderUpdateCandidates();$('token').value='';$('authState').textContent='未接続';$('modList').innerHTML='<p class="hint">先に GitHub リポジトリへ接続してください。</p>';renderChanges();status('repoStatus','切断しました。メモリ上のトークンを破棄しました。','ok');}
+function disconnect(){state.token='';state.connected=false;state.repoTree=[];state.expandedFolders.clear();state.files.clear();state.original.clear();state.changes.clear();state.mods=[];state.updateCandidates=[];renderUpdateCandidates();$('token').value='';$('authState').textContent='未接続';$('modList').innerHTML='<p class="hint">先に GitHub リポジトリへ接続してください。</p>';renderChanges();status('repoStatus','切断しました。メモリ上のトークンを破棄しました。','ok');}
 
 const dashboardViews={
  dashboard:{title:'概要・接続',description:'GitHub リポジトリへの接続とパックの状態を管理します。'},
