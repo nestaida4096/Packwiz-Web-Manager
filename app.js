@@ -327,10 +327,31 @@ function fileNameSafe(s){return s.normalize('NFKD').replace(/[^a-zA-Z0-9._-]+/g,
 async function searchMods(){const q=$('query').value.trim();if(!q){status('searchStatus','検索語を入力してください。','error');return;}status('searchStatus','pack.toml の対象バージョンに対応する Mod を検索中…');$('results').innerHTML='';try{const c=getPackConstraints();state.constraints=c;$('mcVersion').value=c.minecraft;$('loader').value=c.loader;const forgeOption=$('loader').querySelector('option[value="forge"]');if(forgeOption)forgeOption.textContent=c.connectorEnabled?'Forge + Fabric（Sinytra Connector 検出）':'Forge';const facets=[[`versions:${c.minecraft}`]];const loaderFacets=(c.acceptedLoaders||[c.loader]).map(l=>`categories:${l}`);const params=new URLSearchParams({query:q,limit:'20',index:'relevance',facets:JSON.stringify([...facets,loaderFacets])});const r=await fetch(`https://api.modrinth.com/v2/search?${params}`);if(!r.ok)throw Error(`Modrinth API error: ${r.status}`);const data=await r.json();state.search=data.hits||[];renderSearch();status('searchStatus',`${state.search.length} 件を表示。検索ローダー: ${(c.acceptedLoaders||[c.loader]).join(', ')}${c.connectorEnabled?'（Sinytra Connector を検出したため Fabric Mod も対象）':''}。追加時には配布バージョンの互換性を再検証します。`,'ok');}catch(e){state.search=[];renderSearch();status('searchStatus',e.message,'error');}}
 function renderSearch(){
  const el=$('results');el.innerHTML='';
+ if(!state.search.length){el.innerHTML='<p class="hint">検索結果はありません。</p>';return;}
  for(const hit of state.search){
-  const row=document.createElement('article');row.className='result result-rich';
+  const row=document.createElement('article');row.className='result result-rich mod-candidate';
   const icon=hit.icon_url?'<img class="result-icon" src="'+esc(hit.icon_url)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'<div class="result-icon result-icon-placeholder" aria-hidden="true">MOD</div>';
-  row.innerHTML='<div class="result-main">'+icon+'<div class="result-copy"><h3>'+esc(hit.title)+' <span class="hint">('+esc(hit.slug)+')</span></h3><p class="result-description">'+esc(hit.description||'説明は登録されていません。')+'</p><p class="result-meta">Downloads: '+Number(hit.downloads||0).toLocaleString()+' · '+esc((hit.categories||[]).slice(0,5).join(', '))+' · Client: '+esc(hit.client_side||'unknown')+' / Server: '+esc(hit.server_side||'unknown')+'</p></div></div><div class="actions"><a href="https://modrinth.com/mod/'+encodeURIComponent(hit.slug)+'" target="_blank" rel="noopener noreferrer">詳細を見る</a><button data-add="'+esc(hit.project_id)+'">互換性確認して追加</button></div>';
+  const categories=(hit.display_categories||hit.categories||[]).slice(0,8);
+  const modified=hit.date_modified?new Date(hit.date_modified).toLocaleDateString():'不明';
+  const created=hit.date_created?new Date(hit.date_created).toLocaleDateString():'不明';
+  const type=hit.project_type||'不明';
+  const license=typeof hit.license==='string'?hit.license:(hit.license?.id||hit.license?.name||'不明');
+  const versions=Array.isArray(hit.versions)?hit.versions:[];
+  const shownVersions=versions.slice(0,10);
+  const versionText=shownVersions.length?shownVersions.join(', ')+(versions.length>shownVersions.length?' ほか '+(versions.length-shownVersions.length)+' 件':''):'検索結果に記載なし';
+  const loaderNames=['fabric','forge','neoforge','quilt'];
+  const loaders=(hit.categories||[]).filter(x=>loaderNames.includes(String(x).toLowerCase()));
+  const meta=[
+   '<span class="result-chip">作者: '+esc(hit.author||'不明')+'</span>',
+   '<span class="result-chip">種別: '+esc(type)+'</span>',
+   '<span class="result-chip">ライセンス: '+esc(license)+'</span>',
+   '<span class="result-chip">更新: '+esc(modified)+'</span>',
+   '<span class="result-chip">公開: '+esc(created)+'</span>'
+  ].join('');
+  const sides='<div class="result-sides"><span>Client <strong>'+esc(hit.client_side||'unknown')+'</strong></span><span>Server <strong>'+esc(hit.server_side||'unknown')+'</strong></span></div>';
+  const tags=categories.length?categories.map(x=>'<span class="category-chip">'+esc(x)+'</span>').join(''):'<span class="hint">カテゴリ情報なし</span>';
+  const loaderTags=loaders.length?loaders.map(x=>'<span class="category-chip loader-chip">'+esc(x)+'</span>').join(''):'<span class="hint">ローダー情報はバージョン選択時に再確認</span>';
+  row.innerHTML='<div class="result-main">'+icon+'<div class="result-copy"><div class="result-title-line"><h3>'+esc(hit.title)+'</h3><span class="project-type">'+esc(type)+'</span></div><p class="result-slug">'+esc(hit.slug)+' · Project ID: '+esc(hit.project_id)+'</p><p class="result-description">'+esc(hit.description||'説明は登録されていません。')+'</p><div class="result-stats"><span><strong>'+Number(hit.downloads||0).toLocaleString()+'</strong> ダウンロード</span><span><strong>'+Number(hit.follows||0).toLocaleString()+'</strong> フォロワー</span></div><div class="result-meta-grid">'+meta+'</div><div class="candidate-version-info"><strong>対応 Minecraft バージョン</strong><p>'+esc(versionText)+'</p></div>'+sides+'<div class="candidate-provider-info"><div><strong>対応ローダー</strong><div class="result-categories">'+loaderTags+'</div></div><div><strong>カテゴリ</strong><div class="result-categories">'+tags+'</div></div></div></div></div><div class="result-actions"><button data-add="'+esc(hit.project_id)+'" class="primary">互換性を確認して追加</button></div>';
   el.append(row);
  }
  el.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>addMod(b.dataset.add));
@@ -403,6 +424,29 @@ async function uploadFiles(){assertConnected();const files=[...$('uploadFiles').
  setChange('index.toml',serializeIndex(idx),{indexable:false});await stagePackIndex();await refreshModViewFromChanges();renderChanges();status('uploadStatus',`${count} 件を追加予定にしました。index.toml のハッシュを生成済みです。コミット前に差分を確認してください。`,'ok');$('uploadFiles').value='';$('confirmJarCompat').checked=false;}catch(e){status('uploadStatus',e.message,'error');}}
 async function connect(){const token=$('token').value.trim(),owner=$('owner').value.trim(),repo=$('repo').value.trim(),branch=$('branch').value.trim()||'main';if(!token||!owner||!repo){status('repoStatus','PAT、所有者、リポジトリを入力してください。','error');return;}const btn=$('connect');btn.disabled=true;state.token=token;showBusy('GitHub リポジトリへ接続中');try{updateBusy(3,'GitHub 認証を確認しています…','認証');const r=await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,{headers:headers()});const d=await r.json();if(!r.ok)throw Error(d.message||`GitHub API error ${r.status}`);state.connected=true;state.repoMeta=d;$('authState').textContent='GitHub 接続済み';$('authState').style.borderColor='#238636';updateBusy(5,'リポジトリ情報を取得しました。ファイルを読み込みます…','接続');await loadRepo();updateBusy(100,'リポジトリの読み込みが完了しました。','完了');if(!$('initializePackPanel').hidden)refreshInitializationVersions().catch(e=>status('initializeStatus','初期化用バージョン一覧を取得できません: '+e.message,'error'));refreshVersionSelectors().catch(versionError=>status('versionConfigStatus','バージョン一覧を取得できませんでした: '+versionError.message,'error'));}catch(e){state.connected=false;status('repoStatus',e.message,'error');$('authState').textContent='接続失敗';}finally{hideBusy();btn.disabled=false;}}
 function disconnect(){state.token='';state.connected=false;state.files.clear();state.original.clear();state.changes.clear();state.mods=[];state.updateCandidates=[];renderUpdateCandidates();$('token').value='';$('authState').textContent='未接続';$('modList').innerHTML='<p class="hint">先に GitHub リポジトリへ接続してください。</p>';renderChanges();status('repoStatus','切断しました。メモリ上のトークンを破棄しました。','ok');}
+
+const dashboardViews={
+ dashboard:{title:'概要・接続',description:'GitHub リポジトリへの接続とパックの状態を管理します。'},
+ mods:{title:'Mod の追加',description:'Modrinth の候補を比較し、CurseForge の ID 登録や更新候補の確認を行います。'},
+ files:{title:'ファイル管理',description:'index.toml に登録されたファイルの確認、絞り込み、追加、削除を行います。'},
+ integrity:{title:'整合性検証',description:'Packwiz の設定・参照・ハッシュと Modrinth の互換性情報を検証します。'},
+ editor:{title:'TOML / テキスト編集',description:'pack.toml / index.toml / 登録済みファイルを編集します。'},
+ changes:{title:'変更・コミット',description:'変更内容と差分を確認し、GitHub ブランチへコミットします。'}
+};
+function setDashboardView(view){
+ if(!dashboardViews[view])return;
+ document.querySelectorAll('[data-view]').forEach(el=>el.classList.toggle('view-inactive',el.dataset.view!==view));
+ document.querySelectorAll('[data-view-target]').forEach(button=>{
+  const active=button.dataset.viewTarget===view;
+  button.classList.toggle('active',active);
+  button.setAttribute('aria-current',active?'page':'false');
+ });
+ $('viewTitle').textContent=dashboardViews[view].title;
+ $('viewDescription').textContent=dashboardViews[view].description;
+}
+document.querySelectorAll('[data-view-target]').forEach(button=>button.addEventListener('click',()=>setDashboardView(button.dataset.viewTarget)));
+setDashboardView('dashboard');
+
 $('uploadButton').onclick=uploadFiles;$('validateIntegrity').onclick=async()=>{showBusy('Packwiz 整合性を検証中');try{await validatePackIntegrity();}catch(e){status('integrityStatus',e.message,'error');}finally{hideBusy();}};$('busyDialog').addEventListener('cancel',event=>event.preventDefault());$('cancelIntegrityRepair').onclick=()=>$('integrityRepairDialog').close();$('applyIntegrityRepair').onclick=()=>applyIntegrityRepair().catch(e=>status('integrityRepairStatus',e.message,'error'));$('initializePack').onclick=initializePackwiz;$('initLoader').addEventListener('change',()=>refreshInitializationLoaderVersions().catch(e=>status('initializeStatus',e.message,'error')));$('initMcVersion').addEventListener('change',()=>refreshInitializationLoaderVersions().catch(e=>status('initializeStatus',e.message,'error')));$('fileFilter').addEventListener('input',()=>{state.fileLimit=80;renderMods();});$('sideFilter').addEventListener('change',()=>{state.fileLimit=80;renderMods();});$('optionalFilter').addEventListener('change',()=>{state.fileLimit=80;renderMods();});$('showMoreFiles').onclick=()=>{state.fileLimit+=80;renderMods();};$('refreshVersionCatalog').onclick=()=>refreshVersionSelectors().catch(e=>status('versionConfigStatus',e.message,'error'));$('loader').addEventListener('change',()=>refreshVersionSelectors().catch(e=>status('versionConfigStatus',e.message,'error')));$('mcVersion').addEventListener('change',()=>refreshVersionSelectors().catch(e=>status('versionConfigStatus',e.message,'error')));$('applyPackVersions').onclick=applyPackVersions;$('connect').onclick=connect;$('disconnect').onclick=disconnect;$('searchMods').onclick=searchMods;$('refreshMods').onclick=async()=>{showBusy('リポジトリを再読み込み中');try{await loadRepo();}catch(e){status('repoStatus',e.message,'error');}finally{hideBusy();}};$('removeSelected').onclick=removeSelected;$('updateAll').onclick=updateAll;$('loadToml').onclick=loadToml;$('stageToml').onclick=stageToml;$('showDiff').onclick=showDiff;$('commit').onclick=commitChanges;
 $('cfAddById').onclick=cfAddById;
 window.addEventListener('pagehide',()=>{state.token='';});
