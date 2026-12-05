@@ -186,3 +186,8 @@ header p{font-size:.76rem;margin:3px 0 0}
 .result-actions button{min-width:190px}
 @media(max-width:900px){.app-shell{grid-template-columns:205px minmax(0,1fr)}.sidebar{padding:18px 10px}.nav-item{font-size:.78rem;padding:10px 9px}.dashboard-main{padding:22px 18px}}
 @media(max-width:680px){.app-shell{display:flex;flex-direction:column}.sidebar{position:sticky;top:0;z-index:10;width:100%;height:auto;min-height:0;padding:8px 10px;background:#111a28;border-right:0;border-bottom:1px solid #2b394d}.sidebar-brand,.sidebar-footer,.nav-caption{display:none}.sidebar-nav{display:flex;gap:5px;overflow-x:auto;scrollbar-width:thin}.nav-item{flex:0 0 auto;width:auto;white-space:nowrap;padding:9px 11px;font-size:.75rem}.nav-item>span:first-child{display:none}.dashboard-main{padding:17px 12px 35px}.view-heading{margin-bottom:14px}.view-heading h1{font-size:1.3rem}.workspace-tag{display:none}.dashboard-main>.panel{padding:15px 13px}.result-meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.candidate-provider-info{grid-template-columns:1fr}.mod-candidate .result-icon{width:50px;height:50px;flex-basis:50px}.result-actions button{width:100%}.dashboard-main .mod-list{grid-template-columns:1fr}}
+
+/* Full-width dashboard masthead */
+body>header{max-width:none;margin:0;padding:15px clamp(18px,3vw,42px);background:#111a28;border-bottom:1px solid #2b394d}
+body>header h1{font-size:1.16rem;letter-spacing:-.02em}
+@media(max-width:680px){body>header{flex-direction:row;align-items:center;padding:12px 14px}body>header p{font-size:.72rem}}
