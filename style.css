@@ -214,3 +214,73 @@ body>header h1{font-size:1.16rem;letter-spacing:-.02em}
 .tree-file-status{flex:0 0 auto;color:#8ea6c1;font-size:.68rem;white-space:nowrap}
 .tree-file button{flex:0 0 auto;padding:5px 9px;font-size:.75rem}
 @media(max-width:680px){.tree-file{align-items:flex-start;flex-wrap:wrap;padding:9px}.tree-file label{flex-basis:100%}.tree-file-status{margin-left:25px}.tree-file button{margin-left:auto}.tree-children{margin-left:12px}}
+
+/* Dense, left-aligned repository rows */
+#modList .repository-tree{display:block!important}
+#modList .tree-file{
+ display:grid!important;
+ grid-template-columns:minmax(0,1fr) auto auto;
+ align-items:center!important;
+ column-gap:12px!important;
+ min-height:42px!important;
+ height:auto!important;
+ padding:4px 10px!important;
+ text-align:left!important;
+}
+#modList .tree-file label{
+ display:grid!important;
+ grid-template-columns:16px 34px minmax(0,1fr)!important;
+ grid-template-rows:auto auto;
+ align-items:center!important;
+ justify-content:initial!important;
+ justify-items:start!important;
+ gap:0 9px!important;
+ min-width:0!important;
+ width:100%!important;
+ margin:0!important;
+ text-align:left!important;
+}
+#modList .tree-file input[type=checkbox]{
+ grid-column:1;grid-row:1/3;
+ width:14px!important;height:14px!important;min-height:14px!important;
+ margin:0!important;padding:0!important;
+}
+#modList .tree-file-icon{
+ grid-column:2;grid-row:1/3;
+ min-width:30px!important;width:30px;height:21px!important;
+ margin:0!important;
+}
+#modList .tree-file-copy{
+ grid-column:3;grid-row:1/3;
+ display:flex!important;
+ flex-direction:column!important;
+ align-items:flex-start!important;
+ justify-content:center!important;
+ min-width:0!important;
+ width:100%!important;
+ text-align:left!important;
+ line-height:1.25!important;
+}
+#modList .tree-file-copy strong{
+ display:block!important;
+ width:100%;font-size:.8rem!important;
+ line-height:1.25!important;
+ overflow-wrap:anywhere;text-align:left!important;
+}
+#modList .tree-file-copy small{
+ display:block!important;
+ width:100%;font-size:.66rem!important;
+ line-height:1.2!important;
+ overflow-wrap:anywhere;text-align:left!important;
+}
+#modList .tree-file-status{font-size:.66rem!important;white-space:nowrap;text-align:right}
+#modList .tree-file button{min-height:28px!important;padding:3px 8px!important;font-size:.7rem!important}
+#modList .tree-folder summary{min-height:34px!important;padding:5px 10px!important}
+#modList .tree-folder summary small{font-size:.66rem!important}
+#modList .tree-children{margin-left:14px}
+@media(max-width:680px){
+ #modList .tree-file{grid-template-columns:minmax(0,1fr) auto;row-gap:2px!important}
+ #modList .tree-file label{grid-column:1/3;grid-row:1}
+ #modList .tree-file-status{grid-column:1;grid-row:2;margin-left:25px!important;text-align:left}
+ #modList .tree-file button{grid-column:2;grid-row:2}
+}
