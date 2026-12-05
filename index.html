@@ -55,7 +55,7 @@
     <p id="cfIdStatus" class="status" aria-live="polite"></p>
   </section>
 </section>
-  <section class="panel" data-view="files"><h2>リポジトリ内のファイル</h2><p class="hint">index.toml に登録された .pw.toml 以外のファイルも一覧表示します。選択したファイルは index.toml から解除し、リポジトリからも削除対象にできます。</p><div class="actions"><button id="refreshMods" class="secondary">一覧を再読み込み</button><button id="removeSelected" class="danger">選択したファイルを削除</button></div><div class="file-filters">
+  <section class="panel" data-view="files"><h2>リポジトリ内のファイル</h2><p class="hint">リポジトリルート（/）を起点に、フォルダーとファイルを階層表示します。index.toml の登録有無にかかわらず、リポジトリ内のファイルを一覧できます。フォルダーは展開・折りたたみできます。</p><div class="actions"><button id="refreshMods" class="secondary">一覧を再読み込み</button><button id="removeSelected" class="danger">選択したファイルを削除</button></div><div class="file-filters">
 <label>導入サイド<select id="sideFilter"><option value="all">すべて</option><option value="client">Client</option><option value="server">Server</option><option value="both">Both</option><option value="unknown">未設定</option></select></label>
 <label>任意導入<select id="optionalFilter"><option value="all">すべて</option><option value="required">必須のみ</option><option value="optional">任意導入のみ</option></select></label>
 <label class="filename-filter">ファイル名称・パス（ワイルドカード対応）<input id="fileFilter" type="search" placeholder="例: mods/*sodium*.pw.toml / *.jar"></label><span id="fileCount" class="hint">0 件</span></div><div id="modList" class="mod-list"><p class="hint">先に GitHub リポジトリへ接続してください。</p></div><div class="actions"><button id="showMoreFiles" type="button" class="secondary" hidden>さらに表示</button></div>
